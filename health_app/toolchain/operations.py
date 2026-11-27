@@ -1,0 +1,80 @@
+"""Public caller-bound operations; applications do not reach Engine internals."""
+from dataclasses import dataclass
+from ..engine.sync import SyncService
+from ..language.models import TimeRange
+
+
+@dataclass
+class AccountOperations:
+    engine: object
+    context: object
+    def create(self, display_name):
+        return self.engine.create_account(self.context, display_name)
+    def list(self):
+        return self.engine.list_accounts(self.context)
+
+
+@dataclass
+class ConnectionOperations:
+    engine: object
+    context: object
+    def connect(self, source, *, account_id='self', external_account_ref=None):
+        return self.engine.connect(self.context, source, account_id, external_account_ref)
+    def list(self, *, account_id='self'):
+        return self.engine.connections(self.context, account_id)
+
+
+@dataclass
+class HealthOperations:
+    engine: object
+    context: object
+    def query(self, *, account_id='self', entity='observation', start=None, end=None):
+        window = TimeRange(start, end) if start is not None or end is not None else None
+        return self.engine.query(self.context, account_id, window, entity)
+    def explain(self, entity_id, *, account_id='self'):
+        return self.engine.explain(self.context, entity_id, account_id)
+
+
+@dataclass
+class SyncOperations:
+    service: object
+    context: object
+    def run(self, **kwargs):
+        return self.service.run(self.context, **kwargs)
+    def recover(self, *, account_id='self'):
+        return self.service.recover(self.context, account_id)
+
+
+@dataclass
+class IntegrationOperations:
+    service: object
+    context: object
+    def rebuild(self, *, account_id='self', policy=None):
+        return self.service.rebuild(self.context, account_id, policy)
+
+
+@dataclass
+class DataOperations:
+    service: object
+    context: object
+    def purge_connection(self, connection_id, *, account_id='self'):
+        return self.service.purge_connection(self.context, connection_id, account_id)
+
+
+class Operations:
+    def __init__(self, engine, context):
+        self.context = context
+        self.accounts = AccountOperations(engine, context)
+        self.connections = ConnectionOperations(engine, context)
+        self.health = HealthOperations(engine, context)
+        service = SyncService(engine)
+        self.sync = SyncOperations(service, context)
+        self.integration = IntegrationOperations(service, context)
+        self.data = DataOperations(service, context)
+        self._engine = engine
+
+    def sources(self):
+        return [link.describe() for link in self._engine.links.values()]
+
+    def job(self, operation_id):
+        return self._engine.job(self.context, operation_id)

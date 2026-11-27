@@ -221,3 +221,31 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Health Weave private state and local artifacts
+*.py[cod]
+.venv/
+.venv-*/
+.env.local
+.env.dev
+*.sqlite
+*.sqlite3
+*.db
+*.sqlite-journal
+*.sqlite3-journal
+*.db-journal
+*.sqlite-wal
+*.sqlite3-wal
+*.db-wal
+*.sqlite-shm
+*.sqlite3-shm
+*.db-shm
+.DS_Store
+.env.*.local
+.env-*
+/data/
+/reports/
+/output/
+/build/
+/dist/
+/.runtime/

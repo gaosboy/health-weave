@@ -1,0 +1,54 @@
+from typing import Iterable, Protocol
+from .models import AnalysisRequest, AnalysisResult, ArchivedBatch, Candidate, Connection, HealthError, MergeInput, MergeResult, QueryResult, TimeRange, safe_id
+
+CONTRACT_VERSION = '1'
+
+
+def validate_component(component, identity_field, methods):
+    """Validate an already constructed trusted component; never loads code."""
+    if (getattr(component, 'contract_version', None) != CONTRACT_VERSION
+            or not isinstance(getattr(component, 'version', None), str)
+            or not component.version
+            or any(not callable(getattr(component, name, None)) for name in methods)):
+        raise HealthError('CONTRACT_INCOMPATIBLE', 'Component version or required methods do not satisfy the Language contract')
+    safe_id(getattr(component, identity_field, None))
+
+
+class KeyStore(Protocol):
+    def get(self, connection_id: str, *, create: bool = False) -> bytes: ...
+
+
+class SourceAdapter(Protocol):
+    contract_version: str
+    source: str
+    version: str
+    def describe(self) -> dict: ...
+    def bind(self, connection: Connection) -> None: ...
+    def fetch(self, connection: Connection, window: TimeRange) -> Iterable[ArchivedBatch]: ...
+    def normalize(self, connection: Connection, batch: ArchivedBatch) -> tuple[Candidate, ...]: ...
+
+
+class MergeAdapter(Protocol):
+    contract_version: str
+    adapter_id: str
+    version: str
+    def merge(self, request: MergeInput) -> MergeResult: ...
+
+
+class HealthQueries(Protocol):
+    actor_account_id: str
+    def query(self, request: AnalysisRequest) -> QueryResult: ...
+
+
+class Analyzer(Protocol):
+    contract_version: str
+    analyzer_id: str
+    version: str
+    def run(self, request: AnalysisRequest, queries: HealthQueries) -> AnalysisResult: ...
+
+
+class ReportRenderer(Protocol):
+    contract_version: str
+    renderer_id: str
+    version: str
+    def render(self, result: AnalysisResult) -> bytes: ...
