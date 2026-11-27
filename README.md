@@ -14,7 +14,7 @@ python3 -m venv .venv-framework
 .venv-framework/bin/health-app --runtime-dir "$PWD/.runtime/demo" demo
 ```
 
-也可运行 `.venv-framework/bin/python -m health_app --runtime-dir "$PWD/.runtime/demo" demo`。命令输出 JSON，包含发起账户、目标 Owner、同步结果和报告绝对路径。演示创建爸爸和妈妈两个账户，以爸爸身份维护妈妈的数据，生成 3 条合成静息心率观测（60、70、80 bpm），报告均值为 70 bpm。重复执行复用账户和连接，健康实体 ID 保持稳定。
+也可运行 `.venv-framework/bin/python -m core --runtime-dir "$PWD/.runtime/demo" demo`。命令输出 JSON，包含发起账户、目标 Owner、同步结果和报告绝对路径。演示创建爸爸和妈妈两个账户，以爸爸身份维护妈妈的数据，生成 3 条合成静息心率观测（60、70、80 bpm），报告均值为 70 bpm。重复执行复用账户和连接，健康实体 ID 保持稳定。
 
 `demo` 显式使用仅适合合成数据的文件密钥。普通运行默认使用系统 keyring；密钥不可用时失败，不降级到明文。核心 SQLite 和报告依赖本地权限及磁盘保护，不能把演示密钥模式用于真实健康数据。
 
@@ -36,7 +36,7 @@ python3 -m venv .venv-framework
     manifest.json
 ```
 
-`--output-dir` 可单独指定输出目录，相对路径以运行根目录为基准。运行数据不得放入 `health_app/` 或安装包。本地演示使用被 Git 忽略的 `.runtime/demo/`；源码与运行数据分别保存。
+`--output-dir` 可单独指定输出目录，相对路径以运行根目录为基准。运行数据不得放入 `core/` 或安装包。本地演示使用被 Git 忽略的 `.runtime/demo/`；源码与运行数据分别保存。
 
 CLI 全局参数放在子命令之前，实际标识使用 demo 返回值：
 
@@ -52,7 +52,7 @@ CLI 全局参数放在子命令之前，实际标识使用 demo 返回值：
 ## 开发与扩展
 
 ```text
-health_app/
+core/
   language/          # 可执行的模型、Python 接口、语义和策略验证
   engine/            # 编排、核心持久化、事务、查询及恢复
   adapters/          # Link/Merge 扩展及适配器侧装配

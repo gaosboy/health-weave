@@ -22,7 +22,7 @@
 
 ## Task 1：Language、运行路径与可靠归档
 
-**Files:** `health_app/language/{models,interfaces,policies}.py`、`health_app/language/health/observation.py`、`health_app/{config,__init__}.py`、`health_app/infrastructure/{files,archive,keys}.py`、`pyproject.toml`、`tests/test_language.py`、`tests/test_archive.py`。
+**Files:** `core/language/{models,interfaces,policies}.py`、`core/language/health/observation.py`、`core/{config,__init__}.py`、`core/infrastructure/{files,archive,keys}.py`、`pyproject.toml`、`tests/test_language.py`、`tests/test_archive.py`。
 
 **Interfaces:** `RuntimePaths.resolve(root)`；类型化 Account/RequestContext/Connection/Observation/Candidate/HealthRecord；`ArchiveStore.write/read/batches/scan`；`SourceAdapter.fetch/normalize`、`MergeAdapter.merge`、`Analyzer.run`。
 
@@ -33,7 +33,7 @@
 
 ## Task 2：Engine、SQLite、适配器与公共操作
 
-**Files:** `health_app/engine/{service,sync}.py`、`health_app/engine/storage/{repository,schema}.py`、`health_app/adapters/{plugins,link/demo,merge/observation}.py`、`health_app/toolchain/operations.py`、`health_app/bootstrap.py`、`tests/test_pipeline.py`。
+**Files:** `core/engine/{service,sync}.py`、`core/engine/storage/{repository,schema}.py`、`core/adapters/{plugins,link/demo,merge/observation}.py`、`core/toolchain/operations.py`、`core/bootstrap.py`、`tests/test_pipeline.py`。
 
 **Interfaces:** `bootstrap(root, key_store=None, link_factories=None, merge_factories=None)` 返回绑定上下文前的 Runtime；`runtime.operations(actor_account_id)` 返回公共操作；支持账户、连接、同步、查询、解释、恢复与连接数据清除。
 
@@ -45,7 +45,7 @@
 
 ## Task 3：应用、产物与 CLI/API/Skill 闭环
 
-**Files:** `health_app/applications/{plugins,commands}.py`、`applications/{cli,api,skill}/`、`applications/analyzers/summary.py`、`applications/reports/html.py`、`applications/common/output.py`、`health_app/__main__.py`、`tests/test_applications.py`。
+**Files:** `core/applications/{plugins,commands}.py`、`applications/{cli,api,skill}/`、`applications/analyzers/summary.py`、`applications/reports/html.py`、`applications/common/output.py`、`core/__main__.py`、`tests/test_applications.py`。
 
 **Interfaces:** 应用装配 `summary` Analyzer 与 HTML renderer；`run_analysis(ops, account_id, start, end)` 经公共查询取固定快照；CLI/API/Skill 分发统一请求，CLI `demo` 演示完整流程。
 
@@ -69,9 +69,9 @@
 
 - 仓库环境 `.venv/bin/python -m unittest discover -s tests`：43 项通过，包含原有文档工具测试。未修改原有虚拟环境或私人配置。
 - 在 `/tmp/health-framework-verify.g7M5cz/venv` 新建独立环境，`pip install .` 成功；构建最新 wheel，再从该 wheel 强制安装，`pip check` 通过。没有全局安装。
-- 在仓库外确认 `health_app.__file__` 来自新环境的 site-packages，预先导入已安装包后补充仓库路径以加载开发工具 scripts，再运行完整 43 项测试：通过。文档工具有意不包含在安装包中。
+- 在仓库外确认 `core.__file__` 来自新环境的 site-packages，预先导入已安装包后补充仓库路径以加载开发工具 scripts，再运行完整 43 项测试：通过。文档工具有意不包含在安装包中。
 - 已安装 CLI 的 `demo`、重启复用、跨 Owner 查询、自身查询通过；合成观测 3 条、均值 70 bpm、发起账户自身 0 条。数据目录 0700，数据库及报告文件 0600。
-- wheel 仅包含 health_app 和分发元信息，共 47 项，无旧程序、数据库、密钥、归档或生成报告。`git diff 3e2e31d --exit-code -- archive/ docs/oura-api/ docs/whoop-api/ docs/openapi-1.43.json` 无差异。
+- wheel 仅包含 core 和分发元信息，共 47 项，无旧程序、数据库、密钥、归档或生成报告。`git diff 3e2e31d --exit-code -- archive/ docs/oura-api/ docs/whoop-api/ docs/openapi-1.43.json` 无差异。
 - 交付说明中的 3 个 Python 示例在独立安装环境、专用临时目录执行通过，第二来源选值为 65、75、85。
 - 本次涉及的 7 份 Markdown 本地链接全部有效；两份平台规范 JSON 语法检查通过，未将此称为完整 OpenAPI 语义验证。
 - 代码审查发现并修正回执降级、不兼容来源重建、单坏批次阻塞、撤下记录残留、源码 output 路径和自定义输出清理遗漏；针对性复审未发现阻塞问题。

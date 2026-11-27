@@ -4,7 +4,7 @@
 
 本项目正在从 Oura 专用应用转向面向智能体的多数据源健康系统，首期支持 Oura 和 WHOOP。一个家庭可有多个 `Account`，各自关联来源、拥有统一健康数据并发起调用；实际数据范围受平台能力及用户授权约束。
 
-当前 `health_app/` 已实现第一轮运行时框架：合成来源贯通账户、连接、加密归档、Observation 整合、查询、分析和 HTML 产物。实际能力及限制见[本轮交付说明](docs/design/04-multi-source/runtime-framework.md)，本轮计划见[实施计划](docs/superpowers/plans/2026-11-26-runtime-framework.md)。Oura/WHOOP 接入尚未实现，Oura 专用应用由独立仓库 [oura-for-agent](https://github.com/gaosboy/oura-for-agent) 维护，本地为 `../OuraApp/`。后续开发依据当前架构及对应实施计划，不执行已标记过时的计划。
+当前 `core/` 已实现第一轮运行时框架：合成来源贯通账户、连接、加密归档、Observation 整合、查询、分析和 HTML 产物。实际能力及限制见[本轮交付说明](docs/design/04-multi-source/runtime-framework.md)，本轮计划见[实施计划](docs/superpowers/plans/2026-11-26-runtime-framework.md)。Oura/WHOOP 接入尚未实现，Oura 专用应用由独立仓库 [oura-for-agent](https://github.com/gaosboy/oura-for-agent) 维护，本地为 `../OuraApp/`。后续开发依据当前架构及对应实施计划，不执行已标记过时的计划。
 
 ## 设计与名词依据
 
@@ -19,12 +19,12 @@
 
 当前职责划分如下；未用到的目录按需创建，不建立占位子系统：
 
-- `health_app/language/`：运行时导入的 Python 模型、接口、单位与验证函数；配置只保存普通参数，不建立自定义规则解释器。
-- `health_app/engine/`：账户、连接、同步、整合、查询、事务及恢复；调用注入的 Link/Merge，不管理全系统插件或执行分析器。
-- `health_app/adapters/`：接入与整合两类适配器，适配器侧自行装配扩展；各渠道独立管理平台账号、授权和原始协议。
-- `health_app/toolchain/`：统一公共操作；应用健康读写通过此处进入 Engine。
-- `health_app/applications/`：按 CLI、API、Skill、分析器和报告组织，应用侧装配和执行分析组件。
-- `health_app/infrastructure/` 与 `resources/`：通用技术能力及随包发布的模板、静态资源和迁移文件。
+- `core/language/`：运行时导入的 Python 模型、接口、单位与验证函数；配置只保存普通参数，不建立自定义规则解释器。
+- `core/engine/`：账户、连接、同步、整合、查询、事务及恢复；调用注入的 Link/Merge，不管理全系统插件或执行分析器。
+- `core/adapters/`：接入与整合两类适配器，适配器侧自行装配扩展；各渠道独立管理平台账号、授权和原始协议。
+- `core/toolchain/`：统一公共操作；应用健康读写通过此处进入 Engine。
+- `core/applications/`：按 CLI、API、Skill、分析器和报告组织，应用侧装配和执行分析组件。
+- `core/infrastructure/` 与 `resources/`：通用技术能力及随包发布的模板、静态资源和迁移文件。
 
 源码、平台资料、测试及开发工具纳入版本库；运行状态与产物使用独立运行根目录。项目本地演示数据可放在被 Git 忽略的 `.runtime/`，例如 `--runtime-dir "$PWD/.runtime/demo"`。默认运行根目录为 `~/.local/share/health-app/`，`--runtime-dir` 可覆盖，`--output-dir` 相对该根目录解析；`data/` 保存数据库/归档，`output/` 保存报告等产物。模板属于开发资源，生成结果属于 output；不将运行目录放入源码包或分发包。
 

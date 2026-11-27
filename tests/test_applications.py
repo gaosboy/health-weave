@@ -7,11 +7,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from health_app.bootstrap import bootstrap
-from health_app.applications.commands import run_analysis
-from health_app.applications.api import handle
-from health_app.applications.skill import run
-from health_app.language.models import HealthError
+from core.bootstrap import bootstrap
+from core.applications.commands import run_analysis
+from core.applications.api import handle
+from core.applications.skill import run
+from core.language.models import HealthError
 
 
 class ApplicationTests(unittest.TestCase):
@@ -50,7 +50,7 @@ class ApplicationTests(unittest.TestCase):
         self.assertEqual(result['error']['code'], 'OPERATION_UNKNOWN')
 
     def test_failed_output_publish_does_not_leave_half_published_report(self):
-        with patch('health_app.applications.common.output.os.replace', side_effect=OSError('disk full')):
+        with patch('core.applications.common.output.os.replace', side_effect=OSError('disk full')):
             with self.assertRaises(HealthError):
                 self.analyze()
         self.assertEqual(list(self.runtime.paths.output.rglob('report.html')), [])
@@ -62,9 +62,9 @@ class ApplicationTests(unittest.TestCase):
         self.assertEqual(list(self.runtime.paths.output.rglob('report.html')), [])
 
     def test_application_extensions_receive_a_fixed_snapshot(self):
-        from health_app.applications.plugins import load_applications
-        from health_app.applications.analyzers.summary import SummaryAnalyzer
-        from health_app.applications.reports.html import HtmlReport
+        from core.applications.plugins import load_applications
+        from core.applications.analyzers.summary import SummaryAnalyzer
+        from core.applications.reports.html import HtmlReport
 
         class CustomAnalyzer(SummaryAnalyzer):
             analyzer_id, version = 'custom', '2'
@@ -83,8 +83,8 @@ class ApplicationTests(unittest.TestCase):
         self.assertEqual(error.exception.code, 'INVALID_ANALYSIS')
 
     def test_data_changed_during_analysis_is_not_published(self):
-        from health_app.applications.analyzers.summary import SummaryAnalyzer
-        from health_app.applications.reports.html import HtmlReport
+        from core.applications.analyzers.summary import SummaryAnalyzer
+        from core.applications.reports.html import HtmlReport
 
         class ConcurrentAnalyzer(SummaryAnalyzer):
             def run(inner, request, queries):
@@ -99,7 +99,7 @@ class ApplicationTests(unittest.TestCase):
 
     def test_cli_demo_restarts_and_reports_errors_as_json(self):
         with tempfile.TemporaryDirectory() as tmp:
-            command = [sys.executable, '-m', 'health_app', '--runtime-dir', tmp]
+            command = [sys.executable, '-m', 'core', '--runtime-dir', tmp]
             first = subprocess.run(command + ['demo'], capture_output=True, text=True)
             self.assertEqual(first.returncode, 0, first.stderr + first.stdout)
             result = json.loads(first.stdout)['result']

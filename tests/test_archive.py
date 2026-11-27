@@ -2,10 +2,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from health_app.config import RuntimePaths
-from health_app.infrastructure.archive import ArchiveStore
-from health_app.infrastructure.keys import DemoFileKeyStore
-from health_app.language.models import Connection, HealthError
+from core.config import RuntimePaths
+from core.infrastructure.archive import ArchiveStore
+from core.infrastructure.keys import DemoFileKeyStore
+from core.language.models import Connection, HealthError
 
 
 class ArchiveTests(unittest.TestCase):
@@ -54,8 +54,8 @@ class ArchiveTests(unittest.TestCase):
     def test_default_key_store_uses_system_port_without_file_fallback(self):
         from types import SimpleNamespace
         from unittest.mock import patch
-        from health_app.bootstrap import bootstrap
-        from health_app.infrastructure.keys import SystemKeyStore
+        from core.bootstrap import bootstrap
+        from core.infrastructure.keys import SystemKeyStore
         values = {}
         backend = SimpleNamespace(get_password=lambda service, name: values.get((service, name)),
                                   set_password=lambda service, name, value: values.__setitem__((service, name), value))
@@ -75,7 +75,7 @@ class ArchiveTests(unittest.TestCase):
     def test_system_keyring_failure_is_safe_and_does_not_fallback(self):
         from types import SimpleNamespace
         from unittest.mock import patch
-        from health_app.infrastructure.keys import SystemKeyStore
+        from core.infrastructure.keys import SystemKeyStore
         def unavailable(*args):
             raise RuntimeError('private backend detail')
         with patch.dict('sys.modules', {'keyring': SimpleNamespace(get_password=unavailable)}):

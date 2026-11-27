@@ -3,9 +3,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from health_app.config import RuntimePaths
-from health_app.language.models import HealthError, TimeRange
-from health_app.language.health.observation import Observation
+from core.config import RuntimePaths
+from core.language.models import HealthError, TimeRange
+from core.language.health.observation import Observation
 
 
 class LanguageTests(unittest.TestCase):
@@ -40,8 +40,8 @@ class LanguageTests(unittest.TestCase):
         self.assertEqual(item.end, '2026-01-01T00:00:00.500000Z')
 
     def test_runtime_and_output_cannot_live_inside_the_package(self):
-        import health_app
-        package = Path(health_app.__file__).parent
+        import core
+        package = Path(core.__file__).parent
         with tempfile.TemporaryDirectory() as tmp:
             for root, output in [(package / 'data', None), (tmp, package), (tmp, package / 'generated')]:
                 with self.subTest(root=root, output=output), self.assertRaises(HealthError):

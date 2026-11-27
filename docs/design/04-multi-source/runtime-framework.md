@@ -23,7 +23,7 @@ flowchart LR
     R --> O[output / Owner / reports]
 ```
 
-Language 类型在 `health_app/language/`，Engine 编排在 `engine/service.py`、`engine/sync.py`，核心 schema 在 `engine/storage/schema.py`。适配器和应用各自通过 `plugins.py` 装配，`bootstrap.py` 组装实例，Engine 不导入 applications 或插件加载器。
+Language 类型在 `core/language/`，Engine 编排在 `engine/service.py`、`engine/sync.py`，核心 schema 在 `engine/storage/schema.py`。适配器和应用各自通过 `plugins.py` 装配，`bootstrap.py` 组装实例，Engine 不导入 applications 或插件加载器。
 
 | 扩展位置 | 本轮组件 | 验证作用 |
 | --- | --- | --- |
@@ -39,9 +39,9 @@ Language 类型在 `health_app/language/`，Engine 编排在 `engine/service.py`
 以下脚本可在已安装环境执行，运行目录只保存合成数据：
 
 ```python
-from health_app.bootstrap import bootstrap
-from health_app.language.policies import IntegrationPolicy
-from health_app.applications.commands import run_analysis
+from core.bootstrap import bootstrap
+from core.language.policies import IntegrationPolicy
+from core.applications.commands import run_analysis
 
 runtime = bootstrap('/tmp/health-app-python-example', demo_keys=True)
 dad = runtime.operations().accounts.create('Dad')  # 仅第一个账户可匿名创建
@@ -71,8 +71,8 @@ ToolChain 还提供 `accounts.list`、`connections.list`、`sources()`、`job(op
 API 与 Skill 是受信任本地 Python 入口，使用同一个请求对象和 JSON 兼容返回值：
 
 ```python
-from health_app.applications.api import handle
-from health_app.applications.skill import run
+from core.applications.api import handle
+from core.applications.skill import run
 
 request = {'operation': 'health.query', 'params': {'account_id': mom.account_id}}
 assert handle(ops, runtime.paths, request) == run(ops, runtime.paths, request)
@@ -87,8 +87,8 @@ assert handle(ops, runtime.paths, request) == run(ops, runtime.paths, request)
 适配器侧通过 `bootstrap(link_factories=..., merge_factories=...)` 注入工厂；Link 工厂接收运行路径和归档端口，Merge 工厂不接收平台或存储对象：
 
 ```python
-from health_app.adapters.link.demo import DemoLink
-from health_app.adapters.merge.observation import ObservationMerge
+from core.adapters.link.demo import DemoLink
+from core.adapters.merge.observation import ObservationMerge
 
 runtime = bootstrap('/tmp/health-app-adapter-example', demo_keys=True,
     link_factories=(DemoLink,),

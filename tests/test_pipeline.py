@@ -2,10 +2,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from health_app.bootstrap import bootstrap
-from health_app.adapters.link.demo import DemoLink
-from health_app.language.models import HealthError
-from health_app.language.policies import IntegrationPolicy
+from core.bootstrap import bootstrap
+from core.adapters.link.demo import DemoLink
+from core.language.models import HealthError
+from core.language.policies import IntegrationPolicy
 
 START, END = '2026-01-01T00:00:00Z', '2026-01-04T00:00:00Z'
 
@@ -150,7 +150,7 @@ class PipelineTests(unittest.TestCase):
 
     def test_malformed_merge_cannot_commit_cross_owner_output(self):
         from dataclasses import replace
-        from health_app.adapters.merge.observation import ObservationMerge
+        from core.adapters.merge.observation import ObservationMerge
         class WrongOwner(ObservationMerge):
             def merge(self, request):
                 return replace(super().merge(request), account_id='other-owner')
@@ -162,7 +162,7 @@ class PipelineTests(unittest.TestCase):
 
     def test_failed_purge_file_cleanup_resumes_without_restoring_data(self):
         self.sync()
-        with patch('health_app.engine.sync.shutil.rmtree', side_effect=OSError('disk unavailable')):
+        with patch('core.engine.sync.shutil.rmtree', side_effect=OSError('disk unavailable')):
             with self.assertRaises(HealthError):
                 self.ops.data.purge_connection(self.conn.connection_id, account_id=self.mom.account_id)
         self.assertEqual(self.ops.health.query(account_id=self.mom.account_id).records, ())
@@ -197,7 +197,7 @@ class PipelineTests(unittest.TestCase):
         corrupt = self.runtime.archive.write(self.conn, b'{}')
         path = self.runtime.paths.data / 'archive' / self.conn.source / self.conn.connection_id / (corrupt.archive_id + '.enc')
         path.write_bytes(b'corrupt')
-        from health_app.language.models import TimeRange
+        from core.language.models import TimeRange
         list(self.runtime.engine.links['demo'].fetch(self.conn, TimeRange(START, END)))
         recovered = self.ops.sync.recover(account_id=self.mom.account_id)
         self.assertEqual(recovered['status'], 'partial')
@@ -238,7 +238,7 @@ class PipelineTests(unittest.TestCase):
 
     def test_merge_cannot_collapse_distinct_measurement_times(self):
         from dataclasses import replace
-        from health_app.adapters.merge.observation import ObservationMerge
+        from core.adapters.merge.observation import ObservationMerge
         class CollapsingMerge(ObservationMerge):
             def merge(self, request):
                 result = super().merge(request)

@@ -20,7 +20,7 @@
 
 ## Task 1: Import Health Weave
 
-**Files:** `health_app/`, `tests/`, `scripts/export_openapi.py`, `pyproject.toml`, current multi-source designs, Oura/WHOOP specifications, `README.md`, `AGENTS.md`, `.gitignore`.
+**Files:** `core/`, `tests/`, `scripts/export_openapi.py`, `pyproject.toml`, current multi-source designs, Oura/WHOOP specifications, `README.md`, `AGENTS.md`, `.gitignore`.
 
 - [x] Back up all refs with `git bundle create <private-backup>/original-history.bundle --all`, copy original Git metadata, archive tracked files and fingerprint private files without logging contents.
 - [x] Import framework source and tests; omit `archive/oura-v1/` and Oura-only historical designs/plans. Preserve LICENSE; update project identity and independent-repository references.

@@ -128,7 +128,7 @@ class Analyzer(Protocol):
 以下是版本库维护的源码、模板和开发工具，目录按实现需要创建：
 
 ```text
-health_app/
+core/
   language/
     models.py                  # 账户、连接和公共数据类型；大实体可拆模块
     health/                    # 健康实体、单位、字段状态及验证
@@ -193,7 +193,7 @@ CLI、API、Skill 都是 applications 的入口类型；ToolChain 不再包含 C
       exports/                          # 用户显式生成的导出文件
 ```
 
-`data/` 和 `output/` 是运行时状态与产物目录，不能放进 `health_app/`，不随源码或安装包发布。开发调试也使用独立运行根目录；测试使用临时目录。相对的 data/output 设置以运行根目录为基准，并在启动时固定为绝对路径；允许单独指定 `output_dir`，默认仍是 `<runtime_root>/output/`。
+`data/` 和 `output/` 是运行时状态与产物目录，不能放进 `core/`，不随源码或安装包发布。开发调试也使用独立运行根目录；测试使用临时目录。相对的 data/output 设置以运行根目录为基准，并在启动时固定为绝对路径；允许单独指定 `output_dir`，默认仍是 `<runtime_root>/output/`。
 
 `resources/` 中的模板是代码随附资源，生成后的报告写入 output。报告、图片和导出可能包含健康数据，默认本地私有保存，生成分享图片不代表自动上传或发送。
 

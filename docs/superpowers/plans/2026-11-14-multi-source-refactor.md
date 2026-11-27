@@ -14,7 +14,7 @@
 
 ## Global Constraints
 
-- 健康领域模型、字段含义和扩展定义唯一归属 `health_app/language/`。
+- 健康领域模型、字段含义和扩展定义唯一归属 `core/language/`。
 - 上层只能通过 `toolchain/operations/`；Engine 通过契约编排 Link 和 Merge，bootstrap 配置通用插件发现，不因新插件修改核心代码。
 - 数据源 Link/Merge 与应用侧分析器均有原子组件、安装式插件、版本化契约和独立启停；新架构发布后的核心升级必须符合架构文档第 3.5 节的兼容规约。
 - 平台账号/授权模型由各自适配器定义，独立数据库保存，不进入公共健康模型。
@@ -24,7 +24,7 @@
 - 所有来源记录保留在归档中，整合规则可配置，结果带字段级来源与版本；归档不进入普通日志或业务查询。
 - 未接来源的特有字段允许为空，空值原因可识别；不同评分与不同测量语义不得强并。
 - 本次 Oura 专用 v1 到新架构的切换允许不兼容；新架构发布后的核心迭代须兼容受支持的插件和数据。不允许删除用户现有数据或凭据。
-- 在新 `health_app/` 与新数据目录中实施；现有 `oura_app/` 和 v1 Skill 在切换前可独立运行。
+- 在新 `core/` 与新数据目录中实施；现有 `oura_app/` 和 v1 Skill 在切换前可独立运行。
 - 脱敏/合成数据用于测试；真实 OAuth 和同步仅在用户授权后联调，不能把离线测试当作平台联调成功。
 - 现有 3 秒开浏览器、60 秒授权、页面 3 秒尝试关闭、成功后服务 5 秒关闭及 NO_COLOR 行为列为 Oura 新入口验收项。
 
@@ -103,7 +103,7 @@ ToolChain:
 
 ### Task 1：建立 Language 单一契约源
 
-**Files**：新建 `health_app/language/health/{base,time,units,sleep,workout,activity,observation,assessment,annotation,device}.py`、`language/extensions/registry.py`、`language/contracts/{authorization,sync,query,integration,plugins,analysis}.py`、`language/ports/{source,merge,analyzer}.py`、`pyproject.toml`；测试 `tests/language/test_health_models.py`、`test_extensions.py`、`test_dependency_rules.py`。新增测试目录包含 `__init__.py`，保证 unittest discover 递归发现。
+**Files**：新建 `core/language/health/{base,time,units,sleep,workout,activity,observation,assessment,annotation,device}.py`、`language/extensions/registry.py`、`language/contracts/{authorization,sync,query,integration,plugins,analysis}.py`、`language/ports/{source,merge,analyzer}.py`、`pyproject.toml`；测试 `tests/language/test_health_models.py`、`test_extensions.py`、`test_dependency_rules.py`。新增测试目录包含 `__init__.py`，保证 unittest discover 递归发现。
 
 **输入/输出**：输入统一模型文档；输出共享接口约定中的所有 Language 类型，尚不包含网络或数据库行为。
 
@@ -117,7 +117,7 @@ ToolChain:
 
 ### Task 2：实现受保护的渠道原始归档
 
-**Files**：新建 `health_app/infrastructure/{crypto,atomic_files,keyring}.py`、`adapters/common/archive_store.py`、`adapters/link/oura/archive/store.py`、`adapters/link/whoop/archive/store.py`；测试 `tests/adapters/test_archive_store.py`。
+**Files**：新建 `core/infrastructure/{crypto,atomic_files,keyring}.py`、`adapters/common/archive_store.py`、`adapters/link/oura/archive/store.py`、`adapters/link/whoop/archive/store.py`；测试 `tests/adapters/test_archive_store.py`。
 
 **输入/输出**：消费 Language 的 EvidenceRef/ArchivedBatch；提供 `append(envelope) -> ArchivedBatch`、`read(batch) -> ArchivePayload`、`pending() -> iterator[ArchivedBatch]`。渠道对象格式由渠道模块决定，通用组件只处理密文分段和原子写入。
 
@@ -215,7 +215,7 @@ ToolChain:
 
 **Files**：新建 `toolchain/operations/{application,connections,sync,health,integration,archives,analyses,plugins}.py`、`toolchain/plugins/`、`toolchain/cli/{main,console,authorization}.py`、`__main__.py`；测试 `tests/toolchain/test_operations.py`、`test_cli.py`、`test_authorization_flow.py`、`test_analyzer_plugins.py`。
 
-**输入/输出**：消费 Engine 和 Language 契约；输出公开 HealthOperations 和 `python3 -m health_app`。
+**输入/输出**：消费 Engine 和 Language 契约；输出公开 HealthOperations 和 `python3 -m core`。
 
 - [ ] 写测试：CLI、脚本和测试 FakeWeb 入口得到同一结构化结果；没有入口直接导入具体适配器或直接查询 SQLite。
 - [ ] 实现统一的 source、connection、account 参数校验、能力查询、授权状态、范围/全量/增量同步、健康查询和字段解释。
@@ -262,7 +262,7 @@ ToolChain:
 
 **Files**：修改 `scripts/build_skill.py`、`skill_package/{build.json,SKILL.md}`、`skill_package/scripts/{run,setup}.py`、`README.md`、`AGENTS.md`；测试 `tests/test_skill_build.py` 与新的端到端测试。
 
-**输入/输出**：消费完整 `health_app`；新 major 版本与渠道中立的配置/数据目录。建议 v2 使用 `HEALTH_ENV`、`HEALTH_DATA_DIR` 和各平台独立配置命名空间，默认 `~/.local/share/health-data/`，不读取旧 Oura 数据目录。
+**输入/输出**：消费完整 `core`；新 major 版本与渠道中立的配置/数据目录。建议 v2 使用 `HEALTH_ENV`、`HEALTH_DATA_DIR` 和各平台独立配置命名空间，默认 `~/.local/share/health-data/`，不读取旧 Oura 数据目录。
 
 - [ ] 打包只包含运行代码、Language、各适配器资源、模板和入口脚本；检查不含归档、数据库、私有配置、密钥或真实夹具。
 - [ ] 验证发布包能发现启用的内置及外部 Link、Merge 和 Analyzer 插件；不兼容插件给出可操作错误。

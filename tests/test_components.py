@@ -1,11 +1,11 @@
 import tempfile
 import unittest
 
-from health_app.bootstrap import bootstrap
-from health_app.adapters.link.demo import DemoLink
-from health_app.applications.plugins import load_applications
-from health_app.applications.analyzers.summary import SummaryAnalyzer
-from health_app.language.models import HealthError
+from core.bootstrap import bootstrap
+from core.adapters.link.demo import DemoLink
+from core.applications.plugins import load_applications
+from core.applications.analyzers.summary import SummaryAnalyzer
+from core.language.models import HealthError
 
 
 class ComponentTests(unittest.TestCase):

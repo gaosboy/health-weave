@@ -10,7 +10,7 @@ requires-python = ">=3.11"
 dependencies = ["cryptography>=42,<51", "keyring>=25,<26"]
 
 [project.scripts]
-health-app = "health_app.applications.cli.main:main"
+health-app = "core.applications.cli.main:main"
 
 [tool.setuptools.packages.find]
-include = ["health_app*"]
+include = ["core*"]
