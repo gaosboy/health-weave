@@ -35,7 +35,7 @@ python3 -m venv .venv
 
 JSON 的 `ok` 表示调用是否正常返回。同步任务还需检查 `status` 和 `errors`；失败或部分成功时 CLI 返回非零退出码。
 
-默认运行根目录为 `~/.local/share/health-weave/`。`--runtime-dir` 可覆盖；相对的 `--output-dir` 路径以该根目录为基准。
+默认运行根目录为 `~/.health-weave/record/`。`--runtime-dir` 可覆盖；相对的 `--output-dir` 路径以该根目录为基准。
 
 ```text
 <runtime_root>/

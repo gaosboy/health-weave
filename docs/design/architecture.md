@@ -159,7 +159,7 @@ CLI、API、Skill 都是 applications 的入口类型，健康操作统一通过
 
 ### 4.2 运行时目录
 
-应用运行时统一解析一个运行根目录，默认 `~/.local/share/health-weave/`，也可通过普通设置或启动参数指定。默认布局为：
+应用运行时统一解析一个运行根目录，默认 `~/.health-weave/record/`，也可通过普通设置或启动参数指定。默认布局为：
 
 ```text
 <runtime_root>/

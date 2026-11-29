@@ -25,7 +25,7 @@ Use `health-weave` for the distribution, CLI, default runtime root, and keyring 
 
 ## Source and runtime files
 
-Version source, tests, platform specifications, and development resources. Keep runtime state separate: default `~/.local/share/health-weave/`, overridden by `--runtime-dir`. Relative `--output-dir` paths resolve under that root. `data/` holds databases and archives; `output/` holds reports and other products. Local synthetic demos may use ignored `.runtime/`.
+Version source, tests, platform specifications, and development resources. Keep runtime state separate: default `~/.health-weave/record/`, overridden by `--runtime-dir`. Relative `--output-dir` paths resolve under that root. `data/` holds databases and archives; `output/` holds reports and other products. Local synthetic demos may use ignored `.runtime/`.
 
 Templates are bundled resources; generated results belong in output. Runtime directories must not enter source or distribution packages. Editable installation generates `health_weave.egg-info/`; keep required installation metadata locally and ignore it in Git. Remove obsolete build artifacts rather than versioning them.
 

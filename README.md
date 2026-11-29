@@ -35,7 +35,7 @@ Global options precede the subcommand:
 
 JSON `ok` indicates whether the call returned normally. Sync jobs also expose `status` and `errors`; failed or partial jobs produce a nonzero CLI exit code.
 
-The default runtime root is `~/.local/share/health-weave/`. `--runtime-dir` overrides it; relative `--output-dir` paths resolve under that root.
+The default runtime root is `~/.health-weave/record/`. `--runtime-dir` overrides it; relative `--output-dir` paths resolve under that root.
 
 ```text
 <runtime_root>/

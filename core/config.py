@@ -12,7 +12,7 @@ class RuntimePaths:
 
     @classmethod
     def resolve(cls, root=None, *, output_dir=None):
-        root = Path(root or Path.home() / '.local/share/health-weave').expanduser().resolve()
+        root = Path(root or Path.home() / '.health-weave/record').expanduser().resolve()
         package = Path(__file__).resolve().parent
         if root == package or package in root.parents:
             raise HealthError('INVALID_RUNTIME', 'Runtime state must live outside the source package')

@@ -34,7 +34,7 @@ Language 类型在 `core/language/`，Engine 编排在 `engine/service.py`、`en
 
 ## 安装与公共操作
 
-安装和演示见[根 README](../../README.md)。运行根目录默认 `~/.local/share/health-weave/`；源码包内不能作为运行或输出路径。当前文件锁依赖 `fcntl`，适用于 macOS/Linux。
+安装和演示见[根 README](../../README.md)。运行根目录默认 `~/.health-weave/record/`；源码包内不能作为运行或输出路径。当前文件锁依赖 `fcntl`，适用于 macOS/Linux。
 
 以下脚本可在已安装环境执行，运行目录只保存合成数据：
 
