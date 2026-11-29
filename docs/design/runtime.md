@@ -122,6 +122,6 @@ Oura/WHOOP OAuth、真实分页和增量水位、Webhook、调度与自动重试
 
 合成数据规模小，映射及纯 Merge 在文件锁保护下执行，重建/提交中部分候选计算仍在数据库事务内；后续接真实批量来源时，将计算移到写事务外并校验基准修订，缩短数据库写锁时间。当前没有健康查询分页，coverage 仅提供合成任务窗口、状态及待应用批次数，不声称来源完整覆盖或无数据证明。
 
-CLI 为 JSON 命令行入口；API 没有 HTTP 服务，Skill 没有独立分发包。首期受信任本地选择账户、家庭共享，不能作为远程身份认证方案。Windows、Python 版本矩阵与系统 keyring 的真实平台联调留待后续。
+CLI 为 JSON 命令行入口；API 没有 HTTP 服务，Agent Skill 由 `ops/skills/` 打包，携带应用 wheel 和使用说明。首期受信任本地选择账户、家庭共享，不能作为远程身份认证方案。Windows、Python 版本矩阵与系统 keyring 的真实平台联调留待后续。
 
 验证使用 `.venv/bin/python -m unittest discover -s tests`、安装检查及 CLI 演示。所有测试使用临时目录和合成数据。

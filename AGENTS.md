@@ -23,6 +23,8 @@ Each side assembles extensions explicitly in its `plugins.py`. Components declar
 
 Use `health-weave` for the distribution, CLI, default runtime root, and keyring service; the Python package is `core`. Keep one project virtual environment, `.venv/`, for development, testing, and execution. Disposable packaging checks must not leave extra environments or build products in the project.
 
+`ops/` holds operational and CI/CD tooling. `ops/skills/` packages the consumer Agent Skill from `SKILL.md.template` and its installation helper. Generate versioned artifacts from the application version in `pyproject.toml`; update the template when user-facing capabilities change. Bundle only the application wheel and consumer resources, never repository configuration or runtime data.
+
 ## Source and runtime files
 
 Version source, tests, platform specifications, and development resources. Keep runtime state separate: default `~/.health-weave/record/`, overridden by `--runtime-dir`. Relative `--output-dir` paths resolve under that root. `data/` holds databases and archives; `output/` holds reports and other products. Local synthetic demos may use ignored `.runtime/`.

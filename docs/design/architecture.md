@@ -151,6 +151,7 @@ core/
   config.py                    # 运行路径
   bootstrap.py                 # 依赖组装
   __main__.py                  # python -m core
+ops/skills/                    # Agent Skill 模板、打包与安装助手
 docs/                          # 设计与平台规范
 tests/                         # 合成数据测试
 ```

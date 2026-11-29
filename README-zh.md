@@ -67,10 +67,11 @@ core/
   config.py          # 运行路径
   __main__.py        # python -m core
 docs/                # 设计、名词表与平台规范
+ops/                 # 运维工具和 Skill 打包
 tests/               # 合成数据回归测试
 ```
 
-适配器和应用分别在自己的 `plugins.py` 中装配普通 Python 组件。Engine 接收适配器实例，不加载插件或执行分析器。API 和 Skill 是受信任的进程内 Python 入口，目前没有 HTTP 服务或可安装的 Skill 分发包。
+适配器和应用分别在自己的 `plugins.py` 中装配普通 Python 组件。Engine 接收适配器实例，不加载插件或执行分析器。API 和 Skill 是受信任的进程内 Python 入口，目前没有 HTTP 服务；版本化 Agent Skill 携带应用安装包，可独立安装。
 
 `health-weave` 是发行名和命令名，`core` 是 Python 包名。可编辑安装会生成被 Git 忽略的 `health_weave.egg-info/` 元数据。使用可编辑安装期间应保留；它不属于源码，安装时可重新生成。
 
@@ -89,3 +90,15 @@ tests/               # 合成数据回归测试
 - [Oura 规范说明](docs/oura-api/README.md)与 [WHOOP 规范说明](docs/whoop-api/README.md)。
 
 测试使用合成数据和临时目录。真实平台授权及同步需单独取得用户授权，并进行对应平台验证。
+
+## Agent Skill 打包
+
+使用项目环境构建消费数据的 Skill：
+
+```sh
+.venv/bin/python ops/skills/build.py
+```
+
+生成 `dist/health-weave-<version>.skill`，它是 ZIP 归档，包含 `health-weave/` Skill 目录、应用 wheel 和安装助手。将目录解压到 Agent 的 Skill 位置；Agent 按照 `SKILL.md`，在该目录运行 `python3 scripts/install.py` 即可安装，无需源码仓库。安装复用一个 `~/.health-weave/runtime/` 环境，并下载 Python 依赖；记录默认保存在 `~/.health-weave/record/`。
+
+使用说明维护在 `ops/skills/SKILL.md.template` 中；构建时生成 `SKILL.md`，应用与 Skill 版本统一读取 `pyproject.toml`。模板随实际能力同步维护。当前包支持合成来源、同步、查询、报告及个性化数据消费脚本，尚不支持 Oura/WHOOP 授权。构建产物由 Git 忽略。

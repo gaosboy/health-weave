@@ -1,4 +1,4 @@
-"""Skill-friendly Python request adapter. A distributable Skill is not shipped yet."""
+"""Skill-friendly Python request adapter for public application operations."""
 from ..commands import handle_request
 
 

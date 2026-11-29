@@ -23,6 +23,8 @@ Health Weave 是面向智能体和家庭的本地多数据源健康系统。每�
 
 发行名、CLI、默认运行根目录和 keyring 服务名使用 `health-weave`；Python 包名为 `core`。开发、测试和执行共用一个项目虚拟环境 `.venv/`。临时打包验证不得在项目中留下额外环境或构建产物。
 
+`ops/` 保存运维和 CI/CD 工具。`ops/skills/` 使用 `SKILL.md.template` 和安装助手打包消费应用的 Agent Skill。产物版本来自 `pyproject.toml`，用户可用能力变化时同步更新模板。仅携带应用 wheel 和使用资源，不打包仓库配置或运行数据。
+
 ## 源码与运行文件
 
 源码、测试、平台规范及开发资源纳入版本管理。运行状态独立保存，默认根目录为 `~/.health-weave/record/`，可由 `--runtime-dir` 覆盖。相对的 `--output-dir` 路径以该根目录为基准。`data/` 保存数据库及归档，`output/` 保存报告等产物。本地合成演示可使用被忽略的 `.runtime/`。

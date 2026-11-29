@@ -1,0 +1,53 @@
+---
+name: health-weave
+description: Connect health data sources, synchronize records, and create personalized health summaries, reports, or small data applications with Health Weave. Use when the user wants to use their health data or manage its collection.
+metadata:
+  version: "${version}"
+---
+
+# Health Weave
+
+Use the bundled Health Weave ${version} application to collect and consume account-scoped health records. Python 3.11+ on macOS/Linux is required.
+
+## Install and discover
+
+From this skill's directory, run `python3 scripts/install.py`. It installs the bundled wheel and its dependencies into `~/.health-weave/runtime/`, reusing that environment on subsequent installations. Dependency installation requires package-index access. Use the returned `command` and `python` paths; no repository checkout is needed.
+
+The executable is `~/.health-weave/runtime/bin/health-weave`. The default data root is `~/.health-weave/record/`, with `data/` and `output/` below it. `--runtime-dir` selects a different root; a relative `--output-dir` resolves under that root. Keep runtime records separate from this skill's files.
+
+Run the executable with `--help` and `sources` to inspect actual capabilities. This version provides synthetic `demo` and `demo-secondary` sources, scalar resting-heart-rate and step-count observations, and a resting-heart-rate HTML summary. Oura/WHOOP connections and OAuth are not available yet. For a request to authorize those platforms, explain the current capability and stop that connection attempt. Offer the synthetic example when useful.
+
+For a synthetic walkthrough, run `health-weave --runtime-dir /path/to/demo-records demo` using the installed executable. It creates two demo accounts, synchronizes 60/70/80 bpm observations, and returns a report path. This command enables demo-only file keys. For subsequent synthetic operations on that root, pass `--demo-keys` before the subcommand.
+
+## Accounts, connections, and synchronization
+
+Use the user's intended calling account and target data owner. `actor_account_id` is the caller; `account_id` is the owner. `self` means the caller, even when helping another family member. The current local system allows family members to maintain each other's data.
+
+Create the first account with `accounts create "Name"`; save its returned account ID. Thereafter put `--actor ACTOR_ID` before the subcommand. Use `accounts list` to select existing accounts, and `connect SOURCE --account OWNER_ID` to bind an available source. With multiple accounts and no known caller, ask the user which account should initiate the operation. Do not infer ownership from names or a platform login.
+
+Inspect `sources` before connecting. With available real sources, obtain authorization for the intended owner through the application's supported flow. Current synthetic connections require no platform authorization. Ordinary execution uses the system keyring; `--demo-keys` is exclusively for the built-in synthetic sources.
+
+Synchronize with `sync --account OWNER_ID --connection CONNECTION_ID --start START --end END`. Timestamps require explicit timezones and use the half-open interval `[start, end)`. Current sources support range sync, at most 31 days per request. The demo source emits one observation at each included UTC midnight. Use an explicit connection or `--source all` when the owner has multiple connections.
+
+Read both JSON `ok` and task `status`/`errors`. `partial` is not a complete sync; identify the affected connection and safe error code. `recover --account OWNER_ID` retries archived pending/failed batches and resumes interrupted cleanup. Do not repeatedly retry an authorization or unavailable-source error. An empty query is not proof of complete platform coverage.
+
+## Query and consume data
+
+Use `query --account OWNER_ID --start START --end END` to get unified records, provenance, and coverage. Use `explain --account OWNER_ID ENTITY_ID` for selection reasons. Display synthetic data as synthetic and report missing or pending coverage alongside results.
+
+For the built-in summary, run `analyze --account OWNER_ID --start START --end END`. It returns HTML and manifest paths under the owner's output directory. Share or upload generated files only when requested.
+
+For a personalized dashboard, comparison, or report, agree on the owner, date range, and desired result, then create a small consumer script using the installed Python and public query operations. Save its source under `runtime.paths.root / "apps/<app-name>"` (by default `~/.health-weave/record/apps/<app-name>/`) and its generated output under `runtime.paths.output / OWNER_ID`. Query through `runtime.operations(actor_account_id)`; the returned records contain typed `payload`, `provenance`, and account data/coverage revisions. Filter by metric, unit, and measurement method before aggregating values. Use `document()` when JSON is needed. Include owner, range, coverage, and input revisions in generated results. Refresh data before regenerating time-sensitive results.
+
+```python
+from core.bootstrap import bootstrap
+from core.language.models import document
+
+runtime = bootstrap()  # default record root and system keyring
+ops = runtime.operations(actor_account_id)
+snapshot = ops.health.query(account_id=owner_account_id, start=start, end=end)
+records = document(snapshot)
+# Use records to create the requested local view or report.
+```
+
+For an existing synthetic demo root, use `bootstrap(demo_root, demo_keys=True)`. Confirm the owner and range before a requested `purge --account OWNER_ID --connection CONNECTION_ID`: it removes that connection's records and archives and the owner's registered output artifacts. It retains binding suppression and keys; it is not platform disconnection or guaranteed physical erasure of copies or backups.
