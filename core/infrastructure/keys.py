@@ -14,10 +14,10 @@ class SystemKeyStore:
         name = self.namespace + ':' + safe_id(connection_id)
         try:
             import keyring
-            value = keyring.get_password('health-app', name)
+            value = keyring.get_password('health-weave', name)
             if value is None and create:
                 value = Fernet.generate_key().decode()
-                keyring.set_password('health-app', name, value)
+                keyring.set_password('health-weave', name, value)
         except Exception:
             raise HealthError('KEY_UNAVAILABLE', 'System keyring is unavailable') from None
         if value is None:

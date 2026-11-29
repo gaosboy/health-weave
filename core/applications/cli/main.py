@@ -1,7 +1,6 @@
 import argparse
 import json
 from pathlib import Path
-import sys
 from ...bootstrap import bootstrap
 from ...infrastructure.files import atomic_write
 from ...language.models import HealthError, document
@@ -33,7 +32,7 @@ def demo(runtime):
 
 
 def parser():
-    result = argparse.ArgumentParser(description='Local health runtime framework; built-in sources are synthetic.')
+    result = argparse.ArgumentParser(prog='health-weave', description='Local multi-source health system; built-in sources are synthetic.')
     result.add_argument('--runtime-dir', type=Path)
     result.add_argument('--output-dir', type=Path)
     result.add_argument('--actor', help='Calling Account ID; distinct from the data Owner')

@@ -2,7 +2,6 @@ from dataclasses import asdict
 import hashlib
 import json
 import shutil
-import sqlite3
 import uuid
 from .service import encode
 from ..infrastructure.files import writer_lock

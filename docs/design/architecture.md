@@ -1,18 +1,18 @@
 # 多数据源健康系统架构设计
 
-更新日期：2026-11-26。状态：目标架构设计；文中的模块、契约与验收要求用于指导后续实现，不表示已经实现。
+状态：目标架构设计；文中的模块、契约与验收要求用于指导后续实现，不表示已经实现。
 
-实现进展与本轮范围见[第一轮运行时框架交付说明](runtime-framework.md)。该框架使用合成来源验证完整流程，尚未接入 Oura/WHOOP。
+当前运行能力见[运行说明](runtime.md)。应用使用合成来源验证完整流程，尚未接入 Oura/WHOOP。
 
-本文及后续实现的分层、组件和核心实体名称遵照[项目名词表](../../glossary.md)；具体字段和处理规则由本文及 Language 契约定义。
+本文及后续实现的分层、组件和核心实体名称遵照[项目名词表](../glossary.md)；具体字段和处理规则由本文及 Language 契约定义。
 
 ## 系统设计目标
 
-1. **形成统一的健康数据底座。** 从 Oura 扩展到 WHOOP 及后续数据源，把可整合的身体健康数据纳入唯一的公共模型，供所有上层应用使用。
+1. **形成统一的健康数据底座。** 整合 Oura、WHOOP 及其他数据源，把可整合的身体健康数据纳入唯一的公共模型，供所有上层应用使用。
 2. **原生服务多个用户账户。** 家庭每位成员对应一个用户账户，独立关联数据源、拥有统一健康数据，并以自身账户身份发起调用；同一系统支持多个账户共同使用。
 3. **保证数据完整、可信且可追溯。** 保存各来源原始证据，提供按规则整合的统一活数据；结果能够解释来源、转换与选择过程，并支持重放和纠错。
 4. **让供给侧与消费侧成为常规扩展面。** 新数据源、整合策略和分析器通常通过独立的原子组件与插件加入，无需改动其他渠道或分析器；应用侧只依赖公共操作和统一数据。
-5. **保持核心稳定并统一操作入口。** Language 定义模型与契约，Engine 触发、编排和维护服务，ToolChain 提供统一操作；仅在现有契约无法表达新需求时升级核心，并保证新架构发布后的兼容性。
+5. **保持核心稳定并统一操作入口。** Language 定义模型与契约，Engine 触发、编排和维护服务，ToolChain 提供统一操作；仅在现有契约无法表达新需求时升级核心，并保证已发布契约的兼容性。
 
 ## 架构落地原则
 
@@ -21,7 +21,7 @@
 3. **账户身份与数据归属贯穿全链路。** 用户账户统一承担调用身份和数据 Owner 角色；每个渠道授权、连接、归档和健康数据实例关联不可变的 `account_id`，请求与任务另记引用同类用户账户的 `actor_account_id`。跨账户调用不改变数据 Owner，匹配、整合、查询和删除不能混合不同账户的数据。
 4. **系统账户统一，平台授权各自独立。** 系统只定义一套用户账户，不另建与其分离的调用者账户；Oura、WHOOP 等渠道分别定义并保存平台账号与授权模型，通过连接关联账户，平台 OAuth 不代替系统账户身份。
 5. **接入与整合由两类适配器分别负责。** Adapter-link 处理渠道授权、采集、原始归档和统一候选映射；Adapter-merge 只处理统一候选的匹配、选源和整合。适配器通过版本化契约组合，保持明确的输入、输出和失败边界。
-6. **Engine 统一编排和提交。** Engine 负责数据处理顺序、服务生命周期、重试、事务与恢复；适配器和应用分别负责各自扩展的装配；Link 和 Merge 不相互直接调用，也不各自维护另一套全局流程。Runtime 属于 Engine 的内部能力。
+6. **Engine 统一编排和提交。** Engine 负责数据处理顺序、服务生命周期、重试、事务与恢复；适配器和应用分别负责各自扩展的装配；Link 和 Merge 不相互直接调用，也不各自维护另一套全局流程。`bootstrap.Runtime` 保存组装后的依赖和运行路径，提供公共操作入口。
 7. **原始归档先于活数据。** Adapter-link 保存受保护的来源原始记录及修订，供追溯、异常处理和重放；Engine 整合后的统一模型才是应用查询的活数据，归档不作为普通业务查询或普通日志。
 8. **整合规则可配置、结果可解释。** 保留所有来源证据，按版本化规则和账户策略选源；活数据保留字段级来源、转换及决策依据，规则或适配器升级后可重算。
 9. **两端插件独立迭代，核心按规约升级。** 数据供给侧的 Link/Merge 插件和数据消费侧的应用/分析器插件可独立安装、启用、测试和升级；两端以 Python 接口扩展，Engine 接收已经装配的适配器实例；Language、Engine、ToolChain 保持必要且稳定的公共边界，后续核心变更必须校验旧契约、插件与已有数据的兼容或迁移。
@@ -34,7 +34,7 @@
 
 首期采用本地 Python 模块化单体和 SQLite，接入 Oura、WHOOP，支持家庭多个账户共同使用。设计优先使用普通 Python 模块、类型和函数；同一处理链复用于同步、重算和删除，不建立通用插件平台或自定义规则语言。
 
-本文规定职责、目录、处理流程和验收要求；[统一健康数据模型](unified-health-model.md)补充实体、字段及映射语义。文档描述目标设计，不要求兼容现行代码，也不要求现在创建目标目录或重写应用。新架构发布后的兼容要求见第 3.5 节。
+本文规定职责、目录、处理流程和验收要求；[统一健康数据模型](health-model.md)补充实体、字段及映射语义。文档描述目标设计，目录按实际实现需要创建。契约兼容要求见第 3.5 节。
 
 ## 2. 运行时组件与职责
 
@@ -75,7 +75,7 @@ flowchart TB
 
 这些都是部署后参与运行的代码组件。“开发时目录”指维护这些代码的位置，不表示其中的代码只用于开发。Language 也是运行时实体：例如 Link 构造统一模型、Engine 执行模型验证、应用读取类型化查询结果，都会实际使用它。
 
-`bootstrap.py` 读取普通设置，调用适配器侧的装配函数，将实例交给 Engine，再生成 ToolChain 供应用使用。应用侧自行装配所需分析器和呈现组件。Engine 不发现、安装、启停或管理应用插件；Runtime 仅指 Engine 内部的启动、停止和资源管理能力。
+`bootstrap.py` 读取普通设置，调用适配器侧的装配函数，将实例交给 Engine，再生成 ToolChain 供应用使用。应用侧自行装配所需分析器和呈现组件。Engine 不发现、安装、启停或管理应用插件；`bootstrap.Runtime` 是组装结果，不是独立运行服务或插件管理器。
 
 ## 3. Language：可运行的 Python 定义
 
@@ -97,7 +97,7 @@ class Analyzer(Protocol):
 
 ### 3.2 统一健康模型
 
-所有来源使用同一套健康实体，例如 `HealthProfile`、`SleepEpisode`、`WorkoutSession`、`Observation` 和 `RecoveryAssessment`，完整清单见[统一模型](unified-health-model.md#2-实体集合)。内部候选与对外活数据使用相同实体类型，分别用 `CandidateBatch` 与 `HealthRecord<T>` 表达处理状态。
+所有来源使用同一套健康实体，例如 `HealthProfile`、`SleepEpisode`、`WorkoutSession`、`Observation` 和 `RecoveryAssessment`，完整清单见[统一模型](health-model.md#2-实体集合)。内部候选与对外活数据使用相同实体类型，分别用 `CandidateBatch` 与 `HealthRecord<T>` 表达处理状态。
 
 统一字段应明确单位、方法、统计方式和时间范围。持续时间为秒，距离为米，能量为 kcal，比例为 0–1；保留原始日期与时区信息。公共范围为 `[start, end)`。不把 Oura readiness 与 WHOOP recovery、绝对皮温与体温偏差、生理周期与自然日强行合并。
 
@@ -129,62 +129,44 @@ class Analyzer(Protocol):
 
 ```text
 core/
-  language/
-    models.py                  # 账户、连接和公共数据类型；大实体可拆模块
-    health/                    # 健康实体、单位、字段状态及验证
-    interfaces.py              # Link、Merge、Analyzer、公共查询接口
-    policies.py                # 类型化策略参数及验证
+  language/                    # 模型、接口与验证
   engine/
-    accounts.py                # 账户与请求身份
-    connections.py             # 连接及授权流程协调
-    sync.py                    # 窗口、分页、进度与重试
-    integration.py             # 候选准备、Merge 调用及提交
-    queries.py                 # 统一查询、覆盖及字段解释
-    retention.py               # 保存、删除与恢复
-    storage/                   # 核心库 repository 和迁移
+    service.py                 # 账户、连接及查询
+    sync.py                    # 同步、整合、重算、删除及恢复
+    storage/                   # SQLite repository 和 schema
   adapters/
-    plugins.py                 # 仅装配适配器侧扩展
-    link/
-      oura/                    # Oura 授权、API、归档解释与映射
-      whoop/                   # WHOOP 的独立实现
-    merge/
-      sleep.py                 # 睡眠匹配与整合
-      workout.py               # 训练匹配与整合
-      observation.py           # 观测选源
-  toolchain/
-    operations.py              # 统一应用操作；按规模再拆分
+    plugins.py                 # 适配器侧显式装配
+    link/demo.py               # 合成来源
+    merge/observation.py        # 标量观测选源
+  toolchain/operations.py       # 公共操作
   applications/
-    plugins.py                 # 仅装配应用侧扩展
-    cli/                       # 命令、账户选择、交互与呈现
-    api/                       # API 入口适配；需要时实现
-    skill/                     # Skill 入口与调用封装
-    analyzers/                 # 趋势等分析算法
-    reports/                   # 报告/图片生成和模板使用
-    common/                    # 公共查询上下文、产物写入与缓存辅助
-  infrastructure/              # 通用 I/O、加密、密钥库与路径实现
-  resources/                   # 随包发布的模板、静态资源和迁移文件
-  config.py                    # 普通运行设置的加载与验证
-  bootstrap.py                 # 将实例、路径和设置组装起来
-  __main__.py                  # 委托 applications/cli
-scripts/                       # 仓库开发、验证和打包工具
-skill_package/                 # Skill 分发元信息
-tests/                         # 仓库根目录的测试，与 scripts 并列
+    plugins.py                 # 应用侧显式装配
+    cli/                       # JSON 命令行
+    api/                       # 进程内 API 入口
+    skill/                     # 进程内 Skill 入口
+    analyzers/                 # 分析器
+    reports/                   # 报告生成
+    common/                    # 产物发布
+  infrastructure/              # 文件、加密、密钥与输出索引
+  config.py                    # 运行路径
+  bootstrap.py                 # 依赖组装
+  __main__.py                  # python -m core
+docs/                          # 设计与平台规范
+tests/                         # 合成数据测试
 ```
 
-CLI、API、Skill 都是 applications 的入口类型；ToolChain 不再包含 CLI 子目录。开发脚本和 Skill 分发包属于工程工具，不能作为 Engine 依赖。API 目录只是职责位置，不表示首期要启用远程服务。
+CLI、API、Skill 都是 applications 的入口类型，健康操作统一通过 ToolChain。API 和 Skill 当前为进程内入口。按需增加渠道、实体或资源，不建立占位目录或独立插件管理平台。
 
 ### 4.2 运行时目录
 
-应用运行时统一解析一个运行根目录，默认 `~/.local/share/health-app/`，也可通过普通设置或启动参数指定。默认布局为：
+应用运行时统一解析一个运行根目录，默认 `~/.local/share/health-weave/`，也可通过普通设置或启动参数指定。默认布局为：
 
 ```text
 <runtime_root>/
-  settings.toml                         # 用户运行设置，不放算法或令牌
   data/
     core.sqlite3                        # 账户、连接、活数据、任务与回执
     providers/
-      oura/auth.sqlite3                 # Oura 私有授权存储
-      whoop/auth.sqlite3                # WHOOP 私有授权存储
+      <source>/                         # 各来源私有绑定和授权状态
     archive/<source>/<connection_id>/   # 受保护来源证据及修订
   output/
     <account_id>/
@@ -195,7 +177,7 @@ CLI、API、Skill 都是 applications 的入口类型；ToolChain 不再包含 C
 
 `data/` 和 `output/` 是运行时状态与产物目录，不能放进 `core/`，不随源码或安装包发布。开发调试也使用独立运行根目录；测试使用临时目录。相对的 data/output 设置以运行根目录为基准，并在启动时固定为绝对路径；允许单独指定 `output_dir`，默认仍是 `<runtime_root>/output/`。
 
-`resources/` 中的模板是代码随附资源，生成后的报告写入 output。报告、图片和导出可能包含健康数据，默认本地私有保存，生成分享图片不代表自动上传或发送。
+需要模板时将其作为随包资源维护，生成后的报告写入 output。报告、图片和导出可能包含健康数据，默认本地私有保存，生成分享图片不代表自动上传或发送。
 
 ## 5. 账户与连接
 
@@ -208,8 +190,6 @@ CLI、API、Skill 都是 applications 的入口类型；ToolChain 不再包含 C
 连接是某平台账号与一个账户的固定绑定，包含 `connection_id`、`source`、`account_id`、不透明账号句柄和状态。一个账户可有多个连接；同一平台账号不能同时归属不同账户。重新授权复用原绑定，不因邮箱相同、登录顺序或授权执行者变化而自动改绑。
 
 平台授权先固定发起账户和目标 Owner，再由对应 Link 交换和保存凭据。Engine 记录绑定任务并协调核心库与私有授权库；绑定未完整确认前不采集。令牌刷新按连接串行，由 Link 原子保存轮换结果；远端已轮换而本地保存失败时明确要求恢复或重新授权。断开连接与删除本地数据分别提供操作。
-
-Oura 的既有授权体验保留为验收基线：显示 URL，3 秒后尝试打开浏览器，随后 60 秒涵盖授权与保存；有效回调页 3 秒后尝试关闭，保存成功后服务继续响应 5 秒再关闭。浏览器、颜色和终端输入归 applications/cli；Engine 和 Link 返回状态，不直接操作终端。平台 OAuth 不是系统账户登录。
 
 ## 6. 适配器与应用两端的扩展
 
@@ -298,26 +278,17 @@ Engine 校验发起账户状态、目标 Owner 和连接归属；显式 `connect
 
 删除范围保留最小抑制记录，阻止回补或恢复将数据重新生成；重新允许采集时显式解除。只销毁目标连接/账户的密钥，不影响家人。备份、SQLite 残留和外部复制的实际清理边界须如实说明，不能把普通 SQL DELETE 宣称为全部物理擦除。平台凭据与归档受加密保护；核心库和 output 依赖文件权限及磁盘保护。
 
-## 10. 开发顺序与验收
+## 10. 验收要求
 
-| 阶段 | 交付 | 验收重点 |
-| --- | --- | --- |
-| 1 | Language Python 模型、接口、验证和双来源样例 | 导入即可使用和测试，无自定义规则解释器；字段语义能够表达双来源 |
-| 2 | 账户、核心库、Link 归档和 Engine 同步闭环 | 两个账户及独立连接可用；先归档后提交；重复和崩溃恢复不丢数据 |
-| 3 | Merge、血缘、查询与重算 | 单源/双源使用同一管线；输入完整；选源变化不改 ID；重放可解释 |
-| 4 | Oura/WHOOP 接入与适配器端扩展 | 新 Link 在适配器侧装配，不修改 Engine；独立授权及能力差异明确 |
-| 5 | applications 入口、分析器和 output | CLI/API/Skill 职责明确；应用侧装配分析器；产物落在独立运行目录 |
-| 6 | 保存删除、发布与兼容基线 | 删除及恢复覆盖 data/output；源码和安装包无私人数据；版本与验证范围有记录 |
+测试使用合成数据、临时运行根目录和可控平台替身，验证账户范围、归档与提交顺序、事务回滚、幂等、来源更新及删除、恢复、血缘、分析快照及产物发布。平台接入还需验证授权、分页和 Token 轮换，不能由框架测试推断已完成联调。
 
-测试使用合成数据、临时运行根目录和可控平台替身，覆盖账户角色、映射、缺失状态、分页、Token 轮换、归档失败、事务回滚、幂等、删除回退及应用快照。结构检查应确认：Language 可被直接执行使用；Engine 不包含插件加载器、不导入 applications；入口健康访问只经过 ToolChain；运行产物不会写回源码。
-
-当前回归命令为 `python3 -m unittest discover -s tests`；后续实现的协议与行为测试加入同一测试入口。真实 OAuth 联调单独记录实际权限和资源覆盖。架构评审后再按本设计编制实施计划，旧计划不能直接作为开发依据。
+结构检查确认：Language 不依赖业务层；Engine 不加载插件或导入 applications；应用健康访问经过 ToolChain；运行产物不写回源码。验证入口为 `.venv/bin/python -m unittest discover -s tests`。实际已实现范围见[运行能力](runtime.md)。
 
 ## 11. 资料依据
 
 平台资源及限制以实现时核对的官方规范为准，Link 记录所用 API/映射版本及差异：
 
-- Oura：[本地规范](../../openapi-1.43.json)、[导出文档](../../oura-api/README.md)、[官方 v2 文档](https://cloud.ouraring.com/v2/docs)。
-- WHOOP：[本地规范](../../whoop-api/openapi.json)、[快照说明](../../whoop-api/README.md)、[公开 API](https://developer.whoop.com/api/)、[OAuth](https://developer.whoop.com/docs/developing/oauth/)、[webhook](https://developer.whoop.com/docs/developing/webhooks/)。
+- Oura：[本地规范](../oura-api/openapi.json)、[快照说明](../oura-api/README.md)、[官方 v2 文档](https://cloud.ouraring.com/v2/docs)。
+- WHOOP：[本地规范](../whoop-api/openapi.json)、[快照说明](../whoop-api/README.md)、[公开 API](https://developer.whoop.com/api/)、[OAuth](https://developer.whoop.com/docs/developing/oauth/)、[webhook](https://developer.whoop.com/docs/developing/webhooks/)。
 
 本文使用平台能力说明架构边界，不替代接入时的规范和授权核对。

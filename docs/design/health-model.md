@@ -1,8 +1,8 @@
 # 统一健康数据模型与整合规则
 
-更新日期：2026-11-26。状态：目标模型评审草案。配合[分层架构](multi-source-architecture.md)阅读；[旧实施计划](../../superpowers/plans/2026-11-14-multi-source-refactor.md)已过时，仅供历史参考。
+状态：目标健康模型设计。配合[分层架构](architecture.md)阅读；已实现类型见[运行能力](runtime.md)。
 
-本文用词统一遵照[项目名词表](../../glossary.md)；实体及字段的可执行定义仍由 Language 提供，流程与存储边界以[架构设计](multi-source-architecture.md)为准。
+本文用词统一遵照[项目名词表](../glossary.md)；实体及字段的可执行定义仍由 Language 提供，流程与存储边界以[架构设计](architecture.md)为准。
 
 ## 1. 只有一份健康模型
 
@@ -14,7 +14,7 @@ Language 通过运行时导入的 Python 模型、接口和验证函数定义健
 
 ## 多账户归属
 
-`Account` 是系统使用者的统一账户，通常对应现实中的一位家庭成员；同一账户既独立关联渠道，又是统一健康数据的 Owner，也以自身身份发起消费数据的请求。系统原生支持多个用户账户，不另建与账户分离的调用者或 Owner 账户。其不可变 `account_id` 同时用于账户身份引用与健康数据归属，但不是身份认证凭据或平台用户 ID。账户定义及管理边界见[架构设计的用户账户章节](multi-source-architecture.md#5-账户与连接)。`HealthProfile` 是关联账户的健康资料，不是另一种身份。
+`Account` 是系统使用者的统一账户，通常对应现实中的一位家庭成员；同一账户既独立关联渠道，又是统一健康数据的 Owner，也以自身身份发起消费数据的请求。系统原生支持多个用户账户，不另建与账户分离的调用者或 Owner 账户。其不可变 `account_id` 同时用于账户身份引用与健康数据归属，但不是身份认证凭据或平台用户 ID。账户定义及管理边界见[架构设计的用户账户章节](architecture.md#5-账户与连接)。`HealthProfile` 是关联账户的健康资料，不是另一种身份。
 
 每个 `HealthRecord<T>`、健康资料快照、序列及样本、派生结果和字段血缘均必须关联真实 `account_id`；渠道授权记录、连接索引、归档清单、同步任务和报告也记录同一账户 ID。来源对象键中的 `connection_id` 必须能唯一解析到一个账户；写入或查询时验证账户与连接归属一致。有关联账户不一致、无账户或账户已删除的数据不得进入活数据，需标记异常并处理。
 
@@ -111,7 +111,7 @@ PhysiologicalCycle
 
 常用稳定扩展可升级为实体的正式可空字段；语义或类型改变时新增字段或契约版本。保存必要的 schema 元信息及定义版本，以便旧数据继续解释；停用来源或应用扩展不能删除历史定义。未知平台字段保留原始归档并统计未映射范围。
 
-适配器和应用分别使用这些 Python 契约完成自己的扩展，Engine 只运行注入的适配器。兼容要求见[核心契约与升级兼容规约](multi-source-architecture.md#35-核心契约与升级兼容规约)。分析器在应用侧执行，其私有结果 schema 用于结论、图表和报告，不直接成为健康活数据字段。
+适配器和应用分别使用这些 Python 契约完成自己的扩展，Engine 只运行注入的适配器。兼容要求见[核心契约与升级兼容规约](architecture.md#35-核心契约与升级兼容规约)。分析器在应用侧执行，其私有结果 schema 用于结论、图表和报告，不直接成为健康活数据字段。
 
 ### 4.4 空值、零值与字段存在性
 
@@ -148,7 +148,7 @@ PhysiologicalCycle
 | 时间粒度 | `day` 日汇总与独立事件 | cycle 及关联 sleep/recovery | 保留 `PhysiologicalCycle`，不强改成自然日 |
 | 评分状态 | 依据字段/资源语义 | `SCORED/PENDING_SCORE/UNSCORABLE` | 映射为统一 processing_state，pending 进入后续刷新 |
 
-来源依据：Oura 的字段与单位参照仓库 `docs/openapi-1.43.json` 和[官方 v2](https://cloud.ouraring.com/v2/docs)。WHOOP 参照 [Sleep](https://developer.whoop.com/docs/developing/user-data/sleep/)、[Recovery](https://developer.whoop.com/docs/developing/user-data/recovery/)、[Workout](https://developer.whoop.com/docs/developing/user-data/workout/)、[Cycle](https://developer.whoop.com/docs/developing/user-data/cycle/)。这些差异说明为何不能做纯字段改名映射。
+来源依据：Oura 的字段与单位参照仓库 `docs/oura-api/openapi.json` 和[官方 v2](https://cloud.ouraring.com/v2/docs)。WHOOP 参照 [Sleep](https://developer.whoop.com/docs/developing/user-data/sleep/)、[Recovery](https://developer.whoop.com/docs/developing/user-data/recovery/)、[Workout](https://developer.whoop.com/docs/developing/user-data/workout/)、[Cycle](https://developer.whoop.com/docs/developing/user-data/cycle/)。这些差异说明为何不能做纯字段改名映射。
 
 时间范围 API 统一为区间语义 `[start, end)`；日期命令行中的结束日期可按用户习惯包含当日，由 applications/cli 转换为 Language 定义的明确 `DateRange` 后交给 ToolChain。按某个时区生成自然日视图时必须传入/固定该策略；不能把 WHOOP cycle strain 相加当成日 strain。
 

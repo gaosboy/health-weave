@@ -1,11 +1,9 @@
 from dataclasses import asdict
 import json
-import shutil
-import sqlite3
 import uuid
 from ..infrastructure.files import writer_lock
 from ..language.health.observation import Observation
-from ..language.models import Account, Connection, HealthError, HealthRecord, QueryResult, now
+from ..language.models import Account, Connection, HealthError, HealthRecord, QueryResult
 
 
 def encode(value):
@@ -76,7 +74,7 @@ class Engine:
 
     def query(self, context, account_id='self', window=None, entity='observation'):
         if entity != 'observation':
-            raise HealthError('ENTITY_UNSUPPORTED', 'This iteration supports observation only')
+            raise HealthError('ENTITY_UNSUPPORTED', 'Only observation entities are supported')
         with self.repository.connect() as db:
             db.execute('BEGIN')
             owner = self.owner(db, context, account_id)

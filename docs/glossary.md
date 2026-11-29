@@ -1,6 +1,6 @@
 # 项目名词表
 
-本表只约定系统分层、扩展组件和核心实体的名称及必要边界，供设计、开发和讨论统一使用。通用技术词汇、具体字段、状态和处理步骤不逐项收录；这些细节由[架构设计](design/04-multi-source/multi-source-architecture.md)、[健康模型](design/04-multi-source/unified-health-model.md)及 Language 契约定义。
+本表只约定系统分层、扩展组件和核心实体的名称及必要边界，供设计、开发和讨论统一使用。通用技术词汇、具体字段、状态和处理步骤不逐项收录；这些细节由[架构设计](design/architecture.md)、[健康模型](design/health-model.md)及 Language 契约定义。
 
 新增或改名的分层、组件和核心实体应同步更新本表。代码标识保留约定的大小写；已发布接口的改名遵守架构兼容规约。本表描述目标设计，不表示相关能力已实现。
 
@@ -15,6 +15,7 @@
 | 接入适配器，简称 Link | Adapter-link / `SourceAdapter` | 管理一个数据源的授权、采集、原始归档和统一候选映射。 |
 | 整合适配器，简称 Merge | Adapter-merge / `MergeAdapter` | 对统一候选进行匹配、选源和整合，返回结果提案，不直接操作平台或存储。 |
 | 分析器 | Analyzer | 通过公共查询消费统一数据的 Python 组件，由应用侧装配和执行。 |
+| 运行上下文 | `bootstrap.Runtime` | 保存组装后的路径、存储与 Engine 依赖，通过 `operations()` 创建公共操作入口，不是独立运行服务。 |
 | 基础设施 | Infrastructure | 提供存储、网络、加密等通用技术实现，不定义健康业务语义。 |
 
 ## 2. 用户与数据源实体

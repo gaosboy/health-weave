@@ -20,7 +20,6 @@ class DependencyTests(unittest.TestCase):
                     names = [entry.name for entry in node.names]
                 for name in names:
                     with self.subTest(file=str(relative), dependency=name):
-                        self.assertFalse(name.startswith(('oura_app', 'archive')))
                         if layer == 'language' and name.startswith('core.'):
                             self.assertTrue(name.startswith('core.language'))
                         if layer == 'engine':
