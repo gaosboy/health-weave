@@ -3,7 +3,6 @@ import base64
 import hashlib
 import json
 import secrets
-import sqlite3
 import time
 import uuid
 from urllib.parse import urlencode, urlsplit
@@ -124,6 +123,10 @@ class OuraLink:
             if row['status'] != 'tokens_received':
                 raise HealthError('AUTHORIZATION_UNAVAILABLE', 'No saved grant is available; authorize again')
             tokens = store.decrypt(row['tokens'])
+            current = db.execute('SELECT authorized_at FROM bindings WHERE account_id=?', (owner,)).fetchone()
+            if current and current['authorized_at'] >= tokens['received_at']:
+                db.execute("UPDATE sessions SET status='superseded',tokens=NULL WHERE session_id=?", (session_id,))
+                return None
         if tokens['received_at'] + tokens['expires_in'] <= time.time():
             raise HealthError('AUTHORIZATION_EXPIRED', 'Saved access token expired; authorize again')
         if 'scope' in tokens and 'personal' not in tokens['scope'].split():
@@ -160,7 +163,16 @@ class OuraLink:
         store = self._store()
         with store.connect() as db:
             rows = db.execute("SELECT session_id FROM sessions WHERE actor_account_id=? AND account_id=? AND status IN ('tokens_received','bound') ORDER BY created_at", (actor, owner)).fetchall()
-        return [self._finish(store, actor, owner, r['session_id']) for r in rows]
+        for row in rows:
+            try:
+                connection = self._finish(store, actor, owner, row['session_id'])
+                if connection is not None:
+                    yield {'connection': connection}
+            except HealthError as error:
+                if error.code in ('AUTHORIZATION_EXPIRED', 'OAUTH_SCOPE_REQUIRED', 'OAUTH_UNAUTHORIZED', 'OAUTH_IDENTITY_INVALID'):
+                    with store.connect() as db:
+                        db.execute("UPDATE sessions SET status='failed',tokens=NULL,verifier=NULL WHERE session_id=? AND status='tokens_received'", (row['session_id'],))
+                yield {'error': error.to_dict()}
 
     def cancel(self, actor, owner, session_id):
         with self._store().connect() as db:

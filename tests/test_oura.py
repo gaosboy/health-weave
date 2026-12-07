@@ -1,3 +1,4 @@
+from contextlib import closing
 import hashlib
 import base64
 import json
@@ -132,9 +133,9 @@ class OuraTests(unittest.TestCase):
         self.assertEqual(ops.connections.list(), [])
         self.platform.fail_identity = False
         result = ops.authorization.recover('oura')
-        self.assertEqual(len(result), 1)
+        self.assertEqual(len(result['connections']), 1)
         self.assertEqual(sum(form is not None for _, form, _ in self.platform.calls), 1)
-        self.assertEqual(result[0].status, 'active')
+        self.assertEqual(result['connections'][0].status, 'active')
 
     def test_demo_keys_cannot_authorize_real_source(self):
         runtime = bootstrap(Path(self.tmp.name) / 'demo', demo_keys=True)
@@ -153,9 +154,9 @@ class OuraTests(unittest.TestCase):
         self.assertEqual(ops.connections.list(), [])
         self.assertEqual(ops.authorization.status('oura')[0]['status'], 'pending')
         recovered = ops.authorization.recover('oura')
-        self.assertEqual(len(recovered), 1)
+        self.assertEqual(len(recovered['connections']), 1)
         self.assertEqual(ops.authorization.status('oura')[0]['status'], 'active')
-        self.assertEqual(ops.authorization.recover('oura'), [])
+        self.assertEqual(ops.authorization.recover('oura')['connections'], [])
 
     def test_denial_expiry_and_cancel_do_not_exchange_tokens(self):
         ops = self.setup_ops()
@@ -170,7 +171,7 @@ class OuraTests(unittest.TestCase):
             self.finish(ops, session)
         session = self.prepare(ops)
         path = Path(self.tmp.name) / 'data/providers/oura/auth.sqlite3'
-        with sqlite3.connect(path) as db:
+        with closing(sqlite3.connect(path)) as db, db:
             db.execute('UPDATE sessions SET expires_at=0 WHERE session_id=?', (session['session_id'],))
         with self.assertRaises(HealthError):
             self.finish(ops, session)
@@ -189,3 +190,64 @@ class OuraTests(unittest.TestCase):
             self.finish(ops, self.prepare(ops))
         self.assertEqual(error.exception.code, 'OAUTH_SCOPE_REQUIRED')
         self.assertEqual(ops.connections.list(), [])
+
+    def test_generic_connect_cannot_leave_a_row_blocking_oauth(self):
+        ops = self.setup_ops()
+        family = ops.accounts.create('Family')
+        with self.assertRaises(HealthError):
+            ops.connections.connect('oura', account_id=family.account_id, external_account_ref='synthetic-user-1')
+        self.assertEqual(ops.connections.list(account_id=family.account_id), [])
+        self.finish(ops, self.prepare(ops))
+
+    def test_recovery_preserves_newer_grant(self):
+        ops = self.setup_ops()
+        older = self.prepare(ops)
+        self.platform.fail_identity = True
+        with self.assertRaises(HealthError):
+            self.finish(ops, older)
+        self.platform.fail_identity = False
+        self.finish(ops, self.prepare(ops))
+        before = ops.authorization.status('oura')[0]['authorized_at']
+        ops.authorization.recover('oura')
+        self.assertEqual(ops.authorization.status('oura')[0]['authorized_at'], before)
+
+    def test_stale_session_does_not_block_later_binding_recovery(self):
+        ops = self.setup_ops()
+        older = self.prepare(ops)
+        self.platform.fail_identity = True
+        with self.assertRaises(HealthError):
+            self.finish(ops, older)
+        # This test keeps both grants on one owner to reproduce stale session ordering.
+        store = self.link._store()
+        with store.connect() as db:
+            row = db.execute('SELECT tokens FROM sessions WHERE session_id=?', (older['session_id'],)).fetchone()
+            tokens = store.decrypt(row['tokens'])
+            tokens['received_at'] = 0
+            db.execute('UPDATE sessions SET tokens=? WHERE session_id=?', (store.encrypt(tokens), older['session_id']))
+        self.platform.fail_identity = False
+        from unittest.mock import patch
+        with patch.object(self.runtime.engine, '_confirm_authorization', side_effect=HealthError('SYNTHETIC_FAILURE', 'Synthetic')):
+            with self.assertRaises(HealthError):
+                self.finish(ops, self.prepare(ops))
+        result = ops.authorization.recover('oura')
+        self.assertEqual(ops.authorization.status('oura')[0]['status'], 'active')
+
+    def test_recovery_reports_expired_grant_and_confirms_later_saved_grant(self):
+        ops = self.setup_ops()
+        self.platform.fail_identity = True
+        old, new = self.prepare(ops), self.prepare(ops)
+        for session in (old, new):
+            with self.assertRaises(HealthError):
+                self.finish(ops, session)
+        store = self.link._store()
+        with store.connect() as db:
+            row = db.execute('SELECT tokens FROM sessions WHERE session_id=?', (old['session_id'],)).fetchone()
+            tokens = store.decrypt(row['tokens'])
+            tokens['received_at'] = 0
+            db.execute('UPDATE sessions SET tokens=? WHERE session_id=?', (store.encrypt(tokens), old['session_id']))
+        self.platform.fail_identity = False
+        result = ops.authorization.recover('oura')
+        self.assertEqual(result['status'], 'partial')
+        self.assertEqual(result['errors'][0]['code'], 'AUTHORIZATION_EXPIRED')
+        self.assertEqual(len(result['connections']), 1)
+        self.assertEqual(ops.authorization.recover('oura')['status'], 'succeeded')

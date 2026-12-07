@@ -33,6 +33,7 @@ def request(url, *, form=None, token=None):
                 raise ValueError()
             return result
     except HTTPError as error:
+        error.close()
         code = {400: 'OAUTH_REJECTED', 401: 'OAUTH_UNAUTHORIZED', 403: 'OAUTH_FORBIDDEN',
                 429: 'OAUTH_RATE_LIMITED'}.get(error.code, 'PLATFORM_UNAVAILABLE')
         raise HealthError(code, 'Oura request failed; check application settings, consent or retry later') from None

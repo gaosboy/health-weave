@@ -87,7 +87,7 @@ class Engine:
             owner = self.owner(db, context, account_id)
             return self._authorization_link(source).prepare(context.actor_account_id, owner, **application)
 
-    def _confirm_authorization(self, db, link, connection):
+    def _confirm_authorization(self, db, connection):
         from dataclasses import asdict
         existing = db.execute('SELECT * FROM connections WHERE source=? AND adapter_account_ref=?',
                               (connection.source, connection.adapter_account_ref)).fetchone()
@@ -105,7 +105,7 @@ class Engine:
             link = self._authorization_link(source)
             connection = link.complete(context.actor_account_id, owner, session_id, **callback)
             with self.repository.connect() as db:
-                self._confirm_authorization(db, link, connection)
+                self._confirm_authorization(db, connection)
             link.confirm(connection)
             return connection
 
@@ -114,12 +114,21 @@ class Engine:
             with self.repository.connect() as db:
                 owner = self.owner(db, context, account_id)
             link = self._authorization_link(source)
-            connections = link.recover(context.actor_account_id, owner)
-            for connection in connections:
-                with self.repository.connect() as db:
-                    self._confirm_authorization(db, link, connection)
-                link.confirm(connection)
-            return connections
+            connections, errors = [], []
+            for item in link.recover(context.actor_account_id, owner):
+                if 'error' in item:
+                    errors.append(item['error'])
+                    continue
+                connection = item['connection']
+                try:
+                    with self.repository.connect() as db:
+                        self._confirm_authorization(db, connection)
+                    link.confirm(connection)
+                    connections.append(connection)
+                except HealthError as error:
+                    errors.append(error.to_dict())
+            status = 'partial' if errors and connections else ('failed' if errors else 'succeeded')
+            return {'status': status, 'connections': connections, 'errors': errors}
 
     def authorization_cancel(self, context, source, session_id, account_id='self'):
         with writer_lock(self.paths), self.repository.connect() as db:
@@ -134,6 +143,8 @@ class Engine:
     def connect(self, context, source, account_id='self', external_account_ref=None):
         if source not in self.links:
             raise HealthError('SOURCE_UNAVAILABLE', 'Source adapter is not enabled')
+        if self.links[source].describe().get('oauth'):
+            raise HealthError('AUTHORIZATION_REQUIRED', 'Use the source interactive authorization flow before creating its connection')
         with writer_lock(self.paths):
             with self.repository.connect() as db:
                 owner = self.owner(db, context, account_id)
