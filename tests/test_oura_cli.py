@@ -135,3 +135,24 @@ class WizardTests(unittest.TestCase):
             self.assertIn('Client ID', html)
             self.assertIn('localhost:8765/oura/callback', html)
             self.assertNotIn('http://127.0.0.1:', html)
+
+    def test_countdown_cancellation_releases_socket_and_cancels_session(self):
+        from core.applications.cli.oura import bind
+        from contextlib import closing
+        import sqlite3
+        with tempfile.TemporaryDirectory() as root:
+            runtime = bootstrap(root, key_store=Keys())
+            with socket.socket() as probe:
+                probe.bind(('127.0.0.1', 0))
+                port = probe.getsockname()[1]
+            answers = iter(['y', 'synthetic-client', '', 'y'])
+            def cancel(seconds):
+                raise KeyboardInterrupt()
+            with self.assertRaises(KeyboardInterrupt):
+                bind(runtime, account_id='self', port=port, read=lambda prompt: next(answers),
+                     secret=lambda prompt: 'synthetic-secret', write=lambda value: None,
+                     open_browser=lambda url: self.fail('browser must not open'), pause=cancel)
+            with socket.socket() as sock:
+                self.assertNotEqual(sock.connect_ex(('127.0.0.1', port)), 0)
+            with closing(sqlite3.connect(Path(root) / 'data/providers/oura/auth.sqlite3')) as db:
+                self.assertEqual(db.execute('SELECT status FROM sessions').fetchone()[0], 'cancelled')
