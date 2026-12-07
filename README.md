@@ -99,6 +99,6 @@ Build the consumer Skill with the project environment:
 .venv/bin/python ops/skills/build.py
 ```
 
-The result is `dist/health-weave-<version>.skill`, a ZIP archive containing a `health-weave/` Skill directory, an application wheel, and an installation helper. Extract the directory into the agent's Skill location. The agent follows `SKILL.md` and runs `python3 scripts/install.py` from that directory; no source checkout is needed. Installation uses one reusable `~/.health-weave/runtime/` environment and downloads Python dependencies. Records default to `~/.health-weave/record/`.
+The result is `dist/health-weave-<version>.skill.zip`, a ZIP archive containing a `health-weave/` Skill directory, an application wheel, and an installation helper. Extract the directory into the agent's Skill location. The agent follows `SKILL.md` and runs `python3 scripts/install.py` from that directory; no source checkout is needed. Installation uses one reusable `~/.health-weave/runtime/` environment and downloads Python dependencies. Records default to `~/.health-weave/record/`.
 
 Maintain the consumer instructions in `ops/skills/SKILL.md.template`; the builder renders `SKILL.md` and takes the application and Skill version from `pyproject.toml`. Keep the template aligned with implemented capabilities. The current package supports synthetic sources, synchronization, queries, reports, and personalized data-consumption scripts; Oura/WHOOP authorization is not yet available. Build products are ignored by Git.

@@ -30,7 +30,7 @@ def package_skill(wheel, output_dir):
             raise ValueError('Wheel distribution and version must match pyproject.toml')
     skill = Template((SUPPORT / 'SKILL.md.template').read_text()).substitute(version=version)
     output_dir.mkdir(parents=True, exist_ok=True)
-    target = output_dir / f'health-weave-{version}.skill'
+    target = output_dir / f'health-weave-{version}.skill.zip'
     with tempfile.TemporaryDirectory(prefix='.skill-', dir=output_dir) as tmp:
         staging = Path(tmp) / target.name
         with zipfile.ZipFile(staging, 'w', compression=zipfile.ZIP_DEFLATED) as archive:

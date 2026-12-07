@@ -32,7 +32,7 @@ class SkillPackagingTests(unittest.TestCase):
         wheel = self.wheel(self.version)
         (self.root / 'private-config.json').write_text('synthetic private configuration')
         result = self.builder.package_skill(wheel, self.root / 'output')
-        self.assertEqual(result.name, f'health-weave-{self.version}.skill')
+        self.assertEqual(result.name, f'health-weave-{self.version}.skill.zip')
         with zipfile.ZipFile(result) as archive:
             names = set(archive.namelist())
             self.assertEqual(names, {'health-weave/SKILL.md', 'health-weave/scripts/install.py',
