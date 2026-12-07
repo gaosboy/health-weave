@@ -10,6 +10,9 @@ CREATE TABLE IF NOT EXISTS connections (
  source TEXT NOT NULL, adapter_account_ref TEXT NOT NULL, status TEXT NOT NULL,
  UNIQUE(connection_id, account_id), UNIQUE(source, adapter_account_ref)
 );
+CREATE TABLE IF NOT EXISTS account_defaults (
+ singleton INTEGER PRIMARY KEY CHECK(singleton=1), account_id TEXT NOT NULL REFERENCES accounts
+);
 CREATE TABLE IF NOT EXISTS jobs (
  operation_id TEXT PRIMARY KEY, actor_account_id TEXT NOT NULL REFERENCES accounts,
  account_id TEXT NOT NULL REFERENCES accounts, connection_id TEXT, kind TEXT NOT NULL,

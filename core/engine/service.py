@@ -46,6 +46,91 @@ class Engine:
             self.actor(db, context)
             return [Account(r['account_id'], r['display_name'], r['status']) for r in db.execute('SELECT * FROM accounts ORDER BY rowid')]
 
+    def default_account(self):
+        with self.repository.connect() as db:
+            row = db.execute("SELECT a.* FROM accounts a JOIN account_defaults d ON a.account_id=d.account_id WHERE d.singleton=1 AND a.status='active'").fetchone()
+            return Account(row['account_id'], row['display_name'], row['status']) if row else None
+
+    def initialization_options(self):
+        # Local setup discovery only; does not establish a request identity.
+        with self.repository.connect() as db:
+            return [Account(r['account_id'], r['display_name'], r['status']) for r in db.execute("SELECT * FROM accounts WHERE status='active' ORDER BY rowid")]
+
+    def initialize_account(self, default_account_id=None):
+        with writer_lock(self.paths), self.repository.connect() as db:
+            current = db.execute('SELECT account_id FROM account_defaults WHERE singleton=1').fetchone()
+            if current:
+                selected = current['account_id']
+                if default_account_id is not None and default_account_id != selected:
+                    raise HealthError('DEFAULT_ACCOUNT_EXISTS', 'The default caller is already configured; use --actor to select another caller')
+            elif default_account_id is not None:
+                selected = default_account_id
+            elif db.execute('SELECT count(*) FROM accounts').fetchone()[0]:
+                raise HealthError('DEFAULT_ACCOUNT_REQUIRED', 'Select an existing Account as the default caller')
+            else:
+                selected = str(uuid.uuid4())
+                db.execute("INSERT INTO accounts(account_id,display_name,status) VALUES(?,?,'active')", (selected, 'Primary user'))
+            row = db.execute("SELECT * FROM accounts WHERE account_id=? AND status='active'", (selected,)).fetchone()
+            if not row:
+                raise HealthError('ACCOUNT_UNAVAILABLE', 'Default Account must be active')
+            db.execute('INSERT OR IGNORE INTO account_defaults VALUES(1,?)', (selected,))
+            return Account(row['account_id'], row['display_name'], row['status'])
+
+    def _authorization_link(self, source):
+        link = self.links.get(source)
+        if link is None or not link.describe().get('oauth'):
+            raise HealthError('AUTHORIZATION_UNSUPPORTED', 'Source does not support authorization')
+        return link
+
+    def authorization_prepare(self, context, source, account_id='self', **application):
+        with writer_lock(self.paths), self.repository.connect() as db:
+            owner = self.owner(db, context, account_id)
+            return self._authorization_link(source).prepare(context.actor_account_id, owner, **application)
+
+    def _confirm_authorization(self, db, link, connection):
+        from dataclasses import asdict
+        existing = db.execute('SELECT * FROM connections WHERE source=? AND adapter_account_ref=?',
+                              (connection.source, connection.adapter_account_ref)).fetchone()
+        if existing and (existing['connection_id'] != connection.connection_id or existing['account_id'] != connection.account_id or existing['status'] not in ('active', 'pending')):
+            raise HealthError('ACCOUNT_ALREADY_BOUND', 'Core connection is bound or unavailable; ownership was not changed')
+        db.execute('INSERT OR IGNORE INTO connections VALUES(?,?,?,?,?)', tuple(asdict(connection).values()))
+        db.execute("UPDATE connections SET status='active' WHERE connection_id=?", (connection.connection_id,))
+        if not existing or existing['status'] != 'active':
+            db.execute('UPDATE accounts SET coverage_revision=coverage_revision+1 WHERE account_id=?', (connection.account_id,))
+
+    def authorization_complete(self, context, source, session_id, account_id='self', **callback):
+        with writer_lock(self.paths):
+            with self.repository.connect() as db:
+                owner = self.owner(db, context, account_id)
+            link = self._authorization_link(source)
+            connection = link.complete(context.actor_account_id, owner, session_id, **callback)
+            with self.repository.connect() as db:
+                self._confirm_authorization(db, link, connection)
+            link.confirm(connection)
+            return connection
+
+    def authorization_recover(self, context, source, account_id='self'):
+        with writer_lock(self.paths):
+            with self.repository.connect() as db:
+                owner = self.owner(db, context, account_id)
+            link = self._authorization_link(source)
+            connections = link.recover(context.actor_account_id, owner)
+            for connection in connections:
+                with self.repository.connect() as db:
+                    self._confirm_authorization(db, link, connection)
+                link.confirm(connection)
+            return connections
+
+    def authorization_cancel(self, context, source, session_id, account_id='self'):
+        with writer_lock(self.paths), self.repository.connect() as db:
+            owner = self.owner(db, context, account_id)
+            self._authorization_link(source).cancel(context.actor_account_id, owner, session_id)
+
+    def authorization_status(self, context, source, account_id='self'):
+        with self.repository.connect() as db:
+            owner = self.owner(db, context, account_id)
+            return self._authorization_link(source).status(owner)
+
     def connect(self, context, source, account_id='self', external_account_ref=None):
         if source not in self.links:
             raise HealthError('SOURCE_UNAVAILABLE', 'Source adapter is not enabled')

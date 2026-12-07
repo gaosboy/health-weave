@@ -8,6 +8,12 @@ from ..language.models import TimeRange
 class AccountOperations:
     engine: object
     context: object
+    def initialize(self, *, default_account_id=None):
+        return self.engine.initialize_account(default_account_id)
+    def default(self):
+        return self.engine.default_account()
+    def initialization_options(self):
+        return self.engine.initialization_options()
     def create(self, display_name):
         return self.engine.create_account(self.context, display_name)
     def list(self):
@@ -22,6 +28,22 @@ class ConnectionOperations:
         return self.engine.connect(self.context, source, account_id, external_account_ref)
     def list(self, *, account_id='self'):
         return self.engine.connections(self.context, account_id)
+
+
+@dataclass
+class AuthorizationOperations:
+    engine: object
+    context: object
+    def prepare(self, source, *, account_id='self', **application):
+        return self.engine.authorization_prepare(self.context, source, account_id, **application)
+    def complete(self, source, session_id, *, account_id='self', **callback):
+        return self.engine.authorization_complete(self.context, source, session_id, account_id, **callback)
+    def recover(self, source, *, account_id='self'):
+        return self.engine.authorization_recover(self.context, source, account_id)
+    def cancel(self, source, session_id, *, account_id='self'):
+        return self.engine.authorization_cancel(self.context, source, session_id, account_id)
+    def status(self, source, *, account_id='self'):
+        return self.engine.authorization_status(self.context, source, account_id)
 
 
 @dataclass
@@ -66,6 +88,7 @@ class Operations:
         self.context = context
         self.accounts = AccountOperations(engine, context)
         self.connections = ConnectionOperations(engine, context)
+        self.authorization = AuthorizationOperations(engine, context)
         self.health = HealthOperations(engine, context)
         service = SyncService(engine)
         self.sync = SyncOperations(service, context)

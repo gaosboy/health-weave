@@ -1,0 +1,174 @@
+"""Binding-only Oura Link. OAuth API v2; authorization schema/component v1."""
+import base64
+import hashlib
+import json
+import secrets
+import sqlite3
+import time
+import uuid
+from urllib.parse import urlencode, urlsplit
+from .store import OuraStore
+from .oauth import AUTHORIZE, TOKEN, IDENTITY, request
+from ....language.models import Connection, HealthError
+
+
+def validate_redirect(uri):
+    try:
+        parsed = urlsplit(uri)
+        if (parsed.scheme != 'http' or parsed.hostname != 'localhost' or not parsed.port
+                or parsed.username or parsed.password or parsed.path != '/oura/callback'
+                or parsed.query or parsed.fragment):
+            raise ValueError()
+        return parsed.port
+    except (ValueError, TypeError, AttributeError):
+        raise HealthError('INVALID_REDIRECT', 'Use http://localhost:PORT/oura/callback, exactly as registered with Oura') from None
+
+
+class OuraLink:
+    contract_version = '1'
+    version = '1'
+    source = 'oura'
+    synthetic = False
+
+    def __init__(self, paths, archive, *, request=request):
+        self.paths, self.keys, self.request = paths, archive.keys, request
+
+    def describe(self):
+        return {'source': self.source, 'version': self.version, 'synthetic': False, 'oauth': True,
+                'entities': [], 'range': False, 'incremental': False, 'webhook': False}
+
+    def _store(self):
+        return OuraStore(self.paths, self.keys)
+
+    def bind(self, connection):
+        raise HealthError('AUTHORIZATION_REQUIRED', 'Use health-weave oura bind in an interactive terminal')
+
+    def fetch(self, connection, window):
+        raise HealthError('SYNC_UNSUPPORTED', 'Oura binding is available; health synchronization is not implemented')
+
+    def normalize(self, connection, batch):
+        raise HealthError('SYNC_UNSUPPORTED', 'Oura health mapping is not implemented')
+
+    def prepare(self, actor, owner, *, client_id, client_secret, redirect_uri):
+        validate_redirect(redirect_uri)
+        if not all(isinstance(v, str) and v.strip() for v in (client_id, client_secret)):
+            raise HealthError('INVALID_APPLICATION', 'Client ID and Client Secret are required')
+        store = self._store()
+        state, verifier, session_id = secrets.token_urlsafe(32), secrets.token_urlsafe(64), str(uuid.uuid4())
+        created = time.time()
+        with store.connect() as db:
+            # Do not mutate a shared application's secret until its new grant succeeds.
+            existing = db.execute('SELECT secret FROM applications WHERE client_id=?', (client_id,)).fetchone()
+            if existing and store.decrypt(existing['secret']) != client_secret:
+                raise HealthError('APPLICATION_SECRET_MISMATCH', 'Stored application has a different secret; secret rotation is not supported yet')
+            db.execute('INSERT INTO applications VALUES(?,?,?,?) ON CONFLICT(client_id) DO UPDATE SET redirect_uri=excluded.redirect_uri,updated_at=excluded.updated_at',
+                       (client_id, store.encrypt(client_secret), redirect_uri, created))
+            db.execute("UPDATE sessions SET status='expired',verifier=NULL WHERE status='waiting' AND expires_at<?", (created,))
+            db.execute('INSERT INTO sessions VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+                       (session_id, actor, owner, client_id, redirect_uri, hashlib.sha256(state.encode()).hexdigest(),
+                        store.encrypt(verifier), None, created, created + 600, 'waiting', None))
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
+        url = AUTHORIZE + '?' + urlencode(dict(response_type='code', client_id=client_id,
+            redirect_uri=redirect_uri, scope='personal', state=state, code_challenge=challenge, code_challenge_method='S256'))
+        return {'session_id': session_id, 'authorization_url': url, 'redirect_uri': redirect_uri, 'expires_in': 600, 'account_id': owner, 'actor_account_id': actor}
+
+    def _session(self, db, actor, owner, session_id):
+        row = db.execute('SELECT * FROM sessions WHERE session_id=? AND actor_account_id=? AND account_id=?',
+                         (session_id, actor, owner)).fetchone()
+        if not row:
+            raise HealthError('AUTHORIZATION_UNAVAILABLE', 'Authorization session is unavailable for this caller and owner')
+        return row
+
+    def complete(self, actor, owner, session_id, *, state, code=None, error=None):
+        store = self._store()
+        with store.connect() as db:
+            row = self._session(db, actor, owner, session_id)
+            if not isinstance(state, str) or not secrets.compare_digest(row['state_hash'], hashlib.sha256(state.encode()).hexdigest()):
+                raise HealthError('OAUTH_STATE_INVALID', 'Callback state does not match this authorization')
+            if row['status'] != 'waiting' or row['expires_at'] < time.time():
+                raise HealthError('AUTHORIZATION_EXPIRED', 'Start a new authorization or use oura recover for saved tokens')
+            if error:
+                db.execute("UPDATE sessions SET status='denied',verifier=NULL WHERE session_id=?", (session_id,))
+            elif not isinstance(code, str) or not code:
+                raise HealthError('OAUTH_CODE_MISSING', 'Callback did not include an authorization code')
+            else:
+                # Mark before network I/O: an interrupted exchange must never reuse the code.
+                db.execute("UPDATE sessions SET status='exchanging' WHERE session_id=?", (session_id,))
+            app = db.execute('SELECT * FROM applications WHERE client_id=?', (row['client_id'],)).fetchone()
+        if error:
+            raise HealthError('OAUTH_DENIED', 'Oura authorization was denied; no binding created')
+        tokens = self.request(TOKEN, form=dict(grant_type='authorization_code', code=code,
+            client_id=row['client_id'], client_secret=store.decrypt(app['secret']),
+            redirect_uri=row['redirect_uri'], code_verifier=store.decrypt(row['verifier'])))
+        self._validate_tokens(tokens)
+        tokens = {k: tokens[k] for k in ('access_token', 'refresh_token', 'token_type', 'expires_in', 'scope') if k in tokens}
+        tokens['received_at'] = time.time()
+        with store.connect() as db:
+            db.execute("UPDATE sessions SET tokens=?,status='tokens_received',verifier=NULL WHERE session_id=?",
+                       (store.encrypt(tokens), session_id))
+        return self._finish(store, actor, owner, session_id)
+
+    def _validate_tokens(self, tokens):
+        if (not isinstance(tokens, dict) or any(not isinstance(tokens.get(k), str) or not tokens[k] for k in ('access_token', 'refresh_token'))
+                or not isinstance(tokens.get('token_type'), str) or tokens['token_type'].lower() != 'bearer'
+                or type(tokens.get('expires_in')) is not int or tokens['expires_in'] <= 0
+                or ('scope' in tokens and not isinstance(tokens['scope'], str))):
+            raise HealthError('OAUTH_RESPONSE_INVALID', 'Oura token response is incomplete; authorize again')
+
+    def _finish(self, store, actor, owner, session_id):
+        with store.connect() as db:
+            row = self._session(db, actor, owner, session_id)
+            if row['status'] == 'bound':
+                binding = db.execute('SELECT * FROM bindings WHERE connection_id=?', (row['connection_id'],)).fetchone()
+                return Connection(binding['connection_id'], owner, 'oura', binding['oura_user_id'])
+            if row['status'] != 'tokens_received':
+                raise HealthError('AUTHORIZATION_UNAVAILABLE', 'No saved grant is available; authorize again')
+            tokens = store.decrypt(row['tokens'])
+        if tokens['received_at'] + tokens['expires_in'] <= time.time():
+            raise HealthError('AUTHORIZATION_EXPIRED', 'Saved access token expired; authorize again')
+        if 'scope' in tokens and 'personal' not in tokens['scope'].split():
+            raise HealthError('OAUTH_SCOPE_REQUIRED', 'Grant personal permission to identify the Oura user; authorize again')
+        info = self.request(IDENTITY, token=tokens['access_token'])
+        user = info.get('id')
+        if not isinstance(user, str) or not user or len(user) > 256:
+            raise HealthError('OAUTH_IDENTITY_INVALID', 'Oura did not return a stable user ID; check personal consent')
+        with store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            old = db.execute('SELECT * FROM bindings WHERE account_id=? OR oura_user_id=?', (owner, user)).fetchall()
+            if any(r['account_id'] != owner or r['oura_user_id'] != user for r in old):
+                db.execute("UPDATE sessions SET status='conflict',tokens=NULL WHERE session_id=?", (session_id,))
+                conflict = True
+            else:
+                conflict = False
+                connection_id = old[0]['connection_id'] if old else str(uuid.uuid4())
+                scopes = tokens.get('scope')
+                db.execute('INSERT INTO bindings VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET client_id=excluded.client_id,tokens=excluded.tokens,granted_scopes=excluded.granted_scopes,expires_at=excluded.expires_at,authorized_at=excluded.authorized_at,status=excluded.status',
+                    (owner, user, connection_id, row['client_id'], store.encrypt(tokens), 'personal', scopes,
+                     tokens['received_at'] + tokens['expires_in'], tokens['received_at'], 'pending'))
+                db.execute("UPDATE sessions SET status='bound',connection_id=?,tokens=NULL WHERE session_id=?", (connection_id, session_id))
+        if conflict:
+            raise HealthError('ACCOUNT_ALREADY_BOUND', 'This Account or Oura user already has a different binding; ownership was not changed')
+        return Connection(connection_id, owner, 'oura', user)
+
+    def confirm(self, connection):
+        with self._store().connect() as db:
+            db.execute("UPDATE bindings SET status='active' WHERE account_id=? AND connection_id=? AND oura_user_id=?",
+                       (connection.account_id, connection.connection_id, connection.adapter_account_ref))
+            db.execute("UPDATE sessions SET status='completed' WHERE connection_id=? AND status='bound'", (connection.connection_id,))
+
+    def recover(self, actor, owner):
+        store = self._store()
+        with store.connect() as db:
+            rows = db.execute("SELECT session_id FROM sessions WHERE actor_account_id=? AND account_id=? AND status IN ('tokens_received','bound') ORDER BY created_at", (actor, owner)).fetchall()
+        return [self._finish(store, actor, owner, r['session_id']) for r in rows]
+
+    def cancel(self, actor, owner, session_id):
+        with self._store().connect() as db:
+            self._session(db, actor, owner, session_id)
+            db.execute("UPDATE sessions SET status='cancelled',verifier=NULL WHERE session_id=? AND status='waiting'", (session_id,))
+
+    def status(self, owner):
+        if not (self.paths.data / 'providers/oura/auth.sqlite3').exists():
+            return []
+        with self._store().connect() as db:
+            return [dict(r) for r in db.execute('SELECT account_id,oura_user_id,connection_id,client_id,requested_scopes,granted_scopes,expires_at,authorized_at,status FROM bindings WHERE account_id=?', (owner,))]
