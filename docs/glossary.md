@@ -13,6 +13,7 @@
 | 工具链 | ToolChain | 向 CLI、Skill、脚本及分析器提供统一公共操作，调用 Engine。 |
 | 应用层 | Applications | 按 CLI、API、Skill 等入口组织应用，装配分析器与报告组件，经 ToolChain 访问健康数据，将产物写入运行目录 output。 |
 | 接入适配器，简称 Link | Adapter-link / `SourceAdapter` | 管理一个数据源的授权、采集、原始归档和统一候选映射。 |
+| 授权能力 | `AuthorizationAdapter` | Link 的可选授权接口，管理平台私有授权会话、令牌与绑定，Engine 通过注入实例调用。 |
 | 整合适配器，简称 Merge | Adapter-merge / `MergeAdapter` | 对统一候选进行匹配、选源和整合，返回结果提案，不直接操作平台或存储。 |
 | 分析器 | Analyzer | 通过公共查询消费统一数据的 Python 组件，由应用侧装配和执行。 |
 | 运行上下文 | `bootstrap.Runtime` | 保存组装后的路径、存储与 Engine 依赖，通过 `operations()` 创建公共操作入口，不是独立运行服务。 |
@@ -23,6 +24,7 @@
 | 中文名称 | 英文名称 / 代码标识 | 约定 |
 | --- | --- | --- |
 | 用户账户，简称账户 | `Account` / `account_id` | 系统唯一的用户身份模型，通常对应一个家庭成员，同时关联数据源、拥有健康数据并独立发起调用。 |
+| 默认账户 | Default Account | 持久化选定的主用户 Account，Oura 交互入口省略调用者时使用；不另建身份类型，不通过平台登录推断。 |
 | 健康资料 | `HealthProfile` | 账户关联的健康资料快照，不构成另一种用户身份。 |
 | 数据源，同义词为渠道 | Source / `source` | 注册到系统的外部数据供给渠道，例如 Oura、WHOOP。 |
 | 平台账号 | Platform account | 外部平台的账号，由对应 Link 私有建模，与系统 `Account` 区分。 |

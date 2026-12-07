@@ -2,7 +2,7 @@
 
 版本：`health-weave 0.1.0`，Language 扩展契约 `1`，SQLite schema `1`。
 
-本文描述已实现能力；目标设计见[架构](architecture.md)和[统一模型](health-model.md)。当前使用合成来源，不访问 Oura/WHOOP。
+本文描述已实现能力；目标设计见[架构](architecture.md)和[统一模型](health-model.md)。健康同步使用合成来源；Oura 可通过显式交互命令授权绑定，WHOOP 未实现。
 
 ## 运行流程与源码入口
 
@@ -118,10 +118,22 @@ runtime = bootstrap('/tmp/health-weave-adapter-example', demo_keys=True,
 
 当前只实现 `Observation` 的静息心率及步数标量类型，示例采集/分析使用静息心率；没有睡眠、训练、评分或 HealthProfile 的实现。账户只支持创建/列表，没有修改、停用和整个账户删除。
 
-Oura/WHOOP OAuth、真实分页和增量水位、Webhook、调度与自动重试预算、映射升级 dry-run、历史隔离重放、容量/保留政策、范围删除、凭据撤销和密钥销毁、SQLite 迁移及跨版本升级均未实现。连接 purge 保留合成平台绑定记录及密钥，不代表完整平台断开或全部物理擦除；SQLite 页、备份和另行复制报告不在其清理保证内。
+Oura 健康同步、WHOOP OAuth、真实分页和增量水位、Webhook、调度与自动重试预算、映射升级 dry-run、历史隔离重放、容量/保留政策、范围删除、凭据撤销和密钥销毁、SQLite 迁移及跨版本升级均未实现。连接 purge 保留合成平台绑定记录及密钥，不代表完整平台断开或全部物理擦除；SQLite 页、备份和另行复制报告不在其清理保证内。
 
 合成数据规模小，映射及纯 Merge 在文件锁保护下执行，重建/提交中部分候选计算仍在数据库事务内；后续接真实批量来源时，将计算移到写事务外并校验基准修订，缩短数据库写锁时间。当前没有健康查询分页，coverage 仅提供合成任务窗口、状态及待应用批次数，不声称来源完整覆盖或无数据证明。
 
-CLI 为 JSON 命令行入口；API 没有 HTTP 服务，Agent Skill 由 `ops/skills/` 打包，携带应用 wheel 和使用说明。首期受信任本地选择账户、家庭共享，不能作为远程身份认证方案。Windows、Python 版本矩阵与系统 keyring 的真实平台联调留待后续。
+CLI 为 JSON 命令行入口；API 没有常驻 HTTP 服务，Oura 授权使用临时回环回调服务，Agent Skill 由 `ops/skills/` 打包，携带应用 wheel 和使用说明。首期受信任本地选择账户、家庭共享，不能作为远程身份认证方案。Windows、Python 版本矩阵与系统 keyring 的真实平台联调留待后续。
 
 验证使用 `.venv/bin/python -m unittest discover -s tests`、安装检查及 CLI 演示。所有测试使用临时目录和合成数据。
+
+## Oura 交互绑定
+
+`health-weave oura bind` 在用户控制的本地交互终端运行。空运行目录首次创建主用户默认 Account；既有目录无默认时需要选择。默认只用于 Oura 命令的调用者选择，其他 CLI/API 仍显式选择 actor。Owner 独立指定，`self` 不改变含义。`bootstrap()` 不创建账户。
+
+Oura Link 组件版本 `1`，独立授权库 schema `1`，API `v2`，尚无健康 mapper。每个 Account 最多绑定一个 Oura 用户，每个 Oura 用户只能归属一个 Account；多个家庭账户的授权独立保留。授权使用随机 state 与 S256 PKCE，申请 `personal`，只保留 personal_info 的稳定 ID。Token 响应未返回 scope 时授权范围记为未知，不依赖已弃用的回调 scope。
+
+Engine 通过可选 AuthorizationAdapter 能力调用 Link，经 `ops.authorization.prepare/complete/status/recover/cancel` 暴露公共操作。Secret 仅由用户在终端隐藏输入后经公共操作传给 Link，不在通用 JSON 请求分发中开放凭据操作。授权信息和协议均留在 Link 内部。核心库增加兼容的 `account_defaults` 表，保留 schema `1`；旧目录不自动猜测主用户。
+
+临时回调默认 `http://localhost:8765/oura/callback`，只监听 IPv4 回环。开启监听后倒计时 5 秒打开浏览器，最多等待 600 秒；成功、拒绝、取消和失败后关闭。平台登记是否接受该本地回调仍需真实注册联调。`oura guide` 导出随 wheel 携带的离线 HTML 指引。
+
+授权库加密保存 Secret、Token、PKCE verifier，系统 keyring 使用 `health-weave` 服务及运行目录命名空间。授权码不保存。先保存令牌，再获取平台 ID、暂存绑定、提交核心连接、确认私有绑定；`oura recover --account OWNER_ID` 使用原 actor 恢复已保存令牌和未确认绑定。令牌交换中断但未保存时需重新授权；本轮不实现自动刷新、Secret 轮换、撤销或完整授权删除。健康 purge 不删除授权，不应解释为解绑。详情见 [Oura 绑定说明](../oura-api/binding.md)。

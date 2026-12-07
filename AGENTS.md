@@ -4,7 +4,7 @@
 
 ## Purpose and current capabilities
 
-Health Weave is a local, multi-source health system for agents and families. Each `Account` can own connections and unified health data and initiate operations. The runnable pipeline in `core/` uses synthetic sources for encrypted archives, Observation integration, queries, analysis, and HTML reports. Oura and WHOOP integrations are not implemented.
+Health Weave is a local, multi-source health system for agents and families. Each `Account` can own connections and unified health data and initiate operations. The runnable pipeline in `core/` uses synthetic sources for encrypted archives, Observation integration, queries, analysis, and HTML reports. Oura OAuth binding is implemented; Oura health synchronization and WHOOP integration are not implemented.
 
 Read the [architecture](docs/design/architecture.md), [health model](docs/design/health-model.md), [runtime capabilities](docs/design/runtime.md), and [glossary](docs/glossary.md). Target designs do not imply implemented capabilities. Update the glossary when renaming layers, extension components, or core entities.
 

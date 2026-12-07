@@ -2,9 +2,9 @@
 
 [English](README.md)
 
-Health Weave 是面向智能体和家庭成员的本地多数据源健康系统。保留来源证据，通过公共操作提供统一查询、分析与报告。Oura 和 WHOOP 是计划接入的数据源。
+Health Weave 是面向智能体和家庭成员的本地多数据源健康系统。保留来源证据，通过公共操作提供统一查询、分析与报告。已支持 Oura 账号绑定；WHOOP 仍为计划接入。
 
-当前可运行流程使用合成来源：采集 → 加密归档 → 映射 → 整合 → 查询 → 分析 → HTML 报告。尚未实现平台 OAuth 和真实健康数据同步，详见[运行能力与限制](docs/design/runtime.md)。
+当前可运行流程使用合成来源：采集 → 加密归档 → 映射 → 整合 → 查询 → 分析 → HTML 报告。已支持 Oura OAuth 绑定，尚未实现真实健康数据同步，详见[运行能力与限制](docs/design/runtime.md)。
 
 ## 安装与运行
 
@@ -19,6 +19,22 @@ python3 -m venv .venv
 也可用 `.venv/bin/python -m core` 加相同参数运行。演示创建两个账户，由其中一个作为发起账户维护另一个的数据，生成三条合成静息心率观测（60、70、80 bpm），以及均值为 70 bpm 的 HTML 报告。重复运行复用演示账户和连接。JSON 输出包含报告绝对路径。
 
 演示文件密钥仅适用于合成来源。普通运行使用系统 keyring，密钥不可用时失败。数据库和报告依赖本地权限与磁盘保护，本身不加密。
+
+## 关联 Oura
+
+在用户自己控制的本地交互终端运行，不使用演示密钥：
+
+```sh
+.venv/bin/health-weave oura bind
+.venv/bin/health-weave oura status
+.venv/bin/health-weave oura guide
+```
+
+首次使用向导会创建默认主用户 Account；已有账户的运行目录需要选择默认账户。随后单独选择数据所属账户。每个 Account 关联一个 Oura 用户，多个 Account 的授权独立保留。在 `oura` 前使用 `--actor ACTOR_ID` 指定调用者，在 `bind` 后使用 `--account OWNER_ID` 指定 Owner。新增家人时先运行 `--actor ACTOR_ID accounts create "姓名"`。
+
+按向导询问注册 Oura 应用；[离线注册指引](core/applications/resources/oura-registration.html)预留了截图位置。回调地址登记为 `http://localhost:8765/oura/callback`，使用 `oura bind --port PORT` 时以终端显示的新地址为准。在本地终端输入 Client ID 和 Secret，Secret 隐藏输入，不要发送给智能体或粘贴回调 URL。程序倒计时 5 秒打开授权页，成功、拒绝、取消、超时或失败后关闭临时回环监听。浏览器和终端应在同一台电脑；远程环境需自行配置回环转发。
+
+独立授权库位于 `data/providers/oura/auth.sqlite3`，Secret 与令牌使用系统 keyring 密钥加密；每个 Account 独立关联。仅申请 `personal` 权限以确认稳定用户身份，不同步健康记录。`oura status --account OWNER_ID` 查看安全元信息；令牌已保存但身份查询或核心提交失败时，用原调用者运行 `oura recover --account OWNER_ID`。未保存或已过期的令牌需要重新授权。重新授权保留原连接，不自动换绑。尚未实现令牌刷新、应用 Secret 轮换、断开或授权删除；清理健康数据不代表撤销 Oura 授权。见[绑定与数据库说明](docs/oura-api/binding.md)。
 
 ## 命令与运行数据
 
@@ -71,7 +87,7 @@ ops/                 # 运维工具和 Skill 打包
 tests/               # 合成数据回归测试
 ```
 
-适配器和应用分别在自己的 `plugins.py` 中装配普通 Python 组件。Engine 接收适配器实例，不加载插件或执行分析器。API 和 Skill 是受信任的进程内 Python 入口，目前没有 HTTP 服务；版本化 Agent Skill 携带应用安装包，可独立安装。
+适配器和应用分别在自己的 `plugins.py` 中装配普通 Python 组件。Engine 接收适配器实例，不加载插件或执行分析器。API 和 Skill 是受信任的进程内 Python 入口，Oura 绑定使用临时本地回调服务；版本化 Agent Skill 携带应用安装包，可独立安装。
 
 `health-weave` 是发行名和命令名，`core` 是 Python 包名。可编辑安装会生成被 Git 忽略的 `health_weave.egg-info/` 元数据。使用可编辑安装期间应保留；它不属于源码，安装时可重新生成。
 
@@ -101,4 +117,4 @@ tests/               # 合成数据回归测试
 
 生成 `dist/health-weave-<version>.skill.zip`，它是 ZIP 归档，包含 `health-weave/` Skill 目录、应用 wheel 和安装助手。将目录解压到 Agent 的 Skill 位置；Agent 按照 `SKILL.md`，在该目录运行 `python3 scripts/install.py` 即可安装，无需源码仓库。安装复用一个 `~/.health-weave/runtime/` 环境，并下载 Python 依赖；记录默认保存在 `~/.health-weave/record/`。
 
-使用说明维护在 `ops/skills/SKILL.md.template` 中；构建时生成 `SKILL.md`，应用与 Skill 版本统一读取 `pyproject.toml`。模板随实际能力同步维护。当前包支持合成来源、同步、查询、报告及个性化数据消费脚本，尚不支持 Oura/WHOOP 授权。构建产物由 Git 忽略。
+使用说明维护在 `ops/skills/SKILL.md.template` 中；构建时生成 `SKILL.md`，应用与 Skill 版本统一读取 `pyproject.toml`。模板随实际能力同步维护。当前包支持合成来源、同步、查询、报告及个性化数据消费脚本，已支持 Oura 交互授权，尚未实现 Oura 健康同步及 WHOOP 授权。构建产物由 Git 忽略。

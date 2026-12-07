@@ -2,7 +2,7 @@
 
 [openapi.json](openapi.json) 是原始 OpenAPI 快照，快照标识为 1.43，`info.version` 为 `2.0`。SHA-256：`235e5f2f762756fc37ea24a894d184a4cdb92743c7d2b909b13ace924bd8a73d`。
 
-实现接入前，核对[官方文档](https://cloud.ouraring.com/v2/docs)的资源、scope、分页、更新/删除和限流要求，记录实际使用的 API 与映射版本。Oura 接入尚未实现。
+实现接入前，核对[官方文档](https://cloud.ouraring.com/v2/docs)的资源、scope、分页、更新/删除和限流要求，记录实际使用的 API 与映射版本。当前已实现 Oura 授权绑定，尚未实现健康数据同步，见[绑定与数据库说明](binding.md)。
 
 原始规范保留原样，直接查阅 JSON 与官方文档，不维护重复导出。JSON 语法检查：
 
@@ -11,3 +11,15 @@
 ```
 
 语法检查不代表完整 OpenAPI 语义校验或平台联调。
+
+## 2026-12-07 授权实现核对
+
+使用快照 1.43 / API `2.0`，Link 组件版本 `1`、授权库版本 `1`；无健康 mapper，不声明映射覆盖。原始快照未修改。核对 [OAuth 官方文档](https://cloud.ouraring.com/docs/authentication) 和 [v2 文档](https://cloud.ouraring.com/v2/docs)：
+
+- 授权端点为 `https://cloud.ouraring.com/oauth/authorize`，Token 为 `https://api.ouraring.com/oauth/token`，身份为 `/v2/usercollection/personal_info`。官方另提供 universal-link 授权入口，本轮使用快照中的 Web 入口。
+- 官方 OAuth 页面新增推荐 S256 PKCE；快照 securitySchemes 没有表达这些参数。本轮同时使用 Secret、随机 state 和 PKCE。
+- 回调 scope 已弃用，可能缺失；Token 响应也可能没有 scope。本轮分别保存 requested_scopes 与可空 granted_scopes，未知时不推断已全部授权。
+- refresh token 为单次使用；本轮只加密保存，不实现自动刷新或轮换。
+- 全部平台请求带 User-Agent。API 401、403、429、网络失败和无效响应分别返回安全错误，不回显响应载荷或凭据。
+- 仅使用 personal_info 的稳定 ID 完成控制面绑定，不保存邮箱、身高、体重等资料，不作为健康同步归档。只申请 personal 权限。
+- 本地 HTTP 回环回调的真实注册接受性、真实 OAuth、系统 keyring 联调尚待独立用户授权验证。测试仅用平台替身与临时密钥。

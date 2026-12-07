@@ -15,9 +15,39 @@ From this skill's directory, run `python3 scripts/install.py`. It installs the b
 
 The executable is `~/.health-weave/runtime/bin/health-weave`. The default data root is `~/.health-weave/record/`, with `data/` and `output/` below it. `--runtime-dir` selects a different root; a relative `--output-dir` resolves under that root. Keep runtime records separate from this skill's files.
 
-Run the executable with `--help` and `sources` to inspect actual capabilities. This version provides synthetic `demo` and `demo-secondary` sources, scalar resting-heart-rate and step-count observations, and a resting-heart-rate HTML summary. Oura/WHOOP connections and OAuth are not available yet. For a request to authorize those platforms, explain the current capability and stop that connection attempt. Offer the synthetic example when useful.
+Run the executable with `--help` and `sources` to inspect actual capabilities. This version provides synthetic `demo` and `demo-secondary` sources, scalar resting-heart-rate and step-count observations, and a resting-heart-rate HTML summary. Oura OAuth account binding is available through the interactive command below. Oura health synchronization and WHOOP authorization are not implemented; do not attempt those operations.
 
 For a synthetic walkthrough, run `health-weave --runtime-dir /path/to/demo-records demo` using the installed executable. It creates two demo accounts, synchronizes 60/70/80 bpm observations, and returns a report path. This command enables demo-only file keys. For subsequent synthetic operations on that root, pass `--demo-keys` before the subcommand.
+
+## Bind Oura accounts
+
+Use the installed executable: `health-weave oura bind`. This launches one interactive terminal wizard. Have the user run it in a terminal they control on the computer where their browser runs. Do not collect the Client Secret in chat, pipe it to stdin, place it in command arguments, or type it through agent tools: secret entry belongs to the user. Binding rejects noninteractive stdin. If the user offers a Secret, direct them to the hidden terminal prompt. Do not start real authorization until the user requests it.
+
+The wizard creates and persists a primary default Account for an empty runtime. On an existing runtime without a default it asks which existing Account is the primary user. This setup is an explicit public operation, not a bootstrap side effect. Oura commands use that default caller unless `--actor ACTOR_ID` is supplied before `oura`. The wizard separately chooses the data owner; `self` remains the caller. Use `health-weave --actor ACTOR_ID oura bind --account OWNER_ID` to select both explicitly. Create additional family Accounts through `--actor ACTOR_ID accounts create "Name"` before binding them.
+
+One Account can bind one Oura user, and one Oura user can bind one Account. Multiple Accounts retain independent grants simultaneously; they may share a registered Oura application. Run the wizard once per family member, select the matching Account and ensure the browser logs into that member's Oura account. Reauthorization updates the same connection. Ownership conflicts never automatically rebind accounts, even when names or emails match.
+
+The wizard asks whether the user already registered an Oura application. If not, it exports and opens a local HTML guide bundled in the application wheel. `health-weave oura guide` opens the guide separately and returns its path. It includes registration steps and screenshot slots. Register the exact Redirect URI printed by the wizard, normally `http://localhost:8765/oura/callback`. Then paste Client ID (App ID) and Client Secret into the terminal. System keyring is required; never use `--demo-keys` for Oura.
+
+A temporary receiver listens only on local IPv4 loopback before a five-second countdown opens the authorization URL. The terminal also prints the URL for manual opening. The user must log in and grant `personal` access, used only to read their stable Oura user ID. The callback contains an authorization code, not the final token. The Link verifies random state and exchanges the code with S256 PKCE, saves encrypted tokens, resolves identity, stages the private binding, commits the core connection, and confirms it. Only then does the success page appear. The receiver closes on success, denial, timeout, cancellation or failure; it is not a daemon. A later page refresh failing to connect is normal. Keep the terminal running during consent. Do not request users paste callback URLs into chat; they contain one-use codes.
+
+`health-weave oura status --account OWNER_ID` shows safe binding metadata. `health-weave oura recover --account OWNER_ID` retries saved-token identity resolution and reconciles staged connections without reusing the authorization code. Recovery requires the original caller (`--actor ACTOR_ID` before `oura` if it differs from the default). Recovery returns `status`, `connections`, and `errors`; partial/failed results are incomplete even if some connections were confirmed. It skips superseded grants and never replaces a newer authorization with older tokens. It cannot recover tokens that never reached disk or expired access tokens; start a new binding instead. Ordinary `recover` is for archived health batches, not OAuth.
+
+Troubleshoot by safe error code:
+
+| Situation | Next action |
+| --- | --- |
+| Callback URI mismatch or port unavailable | Use `oura bind --port 8766` and register exactly `http://localhost:8766/oura/callback`; retry. Do not change to HTTPS or an IP literal without supported implementation. If the platform rejects localhost HTTP registration, collect the nonsensitive validation error; do not claim local OAuth was verified. |
+| SSH/container/remote agent | Run the command on the user's browser computer, or let a knowledgeable user configure matching loopback port forwarding. Moving execution to another machine creates separate state unless the intended runtime and system keyring are available there; do not silently initialize a different household. Do not expose the listener publicly. |
+| Missing keyring or original key | Restore/unlock the system keyring; preserve the encrypted database. Do not delete it or fall back to demo keys. |
+| Callback state invalid | Return to the original authorization URL; do not bypass state checks or accept an unrelated callback. |
+| Known missing personal permission | Reauthorize with personal permission. A successful identity lookup does not prove other health permissions. If the token response omits scopes, granted scopes remain unknown; callback scope is deprecated and is not authoritative. |
+| Save/identity/core confirmation failure | Try `oura recover` with the same actor and owner. If no saved grant exists, authorize again. |
+| Denied, timeout or interrupted exchange | Start `oura bind` again; never retry an authorization code. Ctrl-C closes the temporary receiver. |
+| Account already bound | Check the selected Account and browser's Oura login. Do not delete or move the existing binding. |
+| Application secret mismatch | Existing application-secret rotation is not implemented; do not overwrite shared credentials. |
+
+The independent authorization database is `data/providers/oura/auth.sqlite3`; it stores application settings, unique local/platform bindings and bounded OAuth sessions. Client Secrets, tokens and verifiers are encrypted using a system-keyring key; neither raw OAuth responses nor personal profile fields are exposed to applications or ordinary logs. Do not read the database directly, export tokens, or include runtime files in reports/packages. This release does not implement Oura health sync, automatic token refresh, secret rotation, disconnection, revocation or complete credential deletion. Health-data `purge` does not revoke Oura authorization. A successful binding does not mean health data has been collected.
 
 ## Accounts, connections, and synchronization
 

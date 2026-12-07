@@ -2,9 +2,9 @@
 
 [中文](README-zh.md)
 
-Health Weave is a local, multi-source health system for agents and families. It preserves source evidence and provides unified queries, analysis, and reports through public operations. Oura and WHOOP are planned integrations.
+Health Weave is a local, multi-source health system for agents and families. It preserves source evidence and provides unified queries, analysis, and reports through public operations. Oura account binding is available; WHOOP is planned.
 
-The runnable pipeline uses synthetic sources: collection → encrypted archive → mapping → integration → query → analysis → HTML report. Platform OAuth and real health-data synchronization are not implemented. See [runtime capabilities and limits](docs/design/runtime.md).
+The runnable pipeline uses synthetic sources: collection → encrypted archive → mapping → integration → query → analysis → HTML report. Oura supports OAuth binding only; real health-data synchronization is not implemented. See [runtime capabilities and limits](docs/design/runtime.md).
 
 ## Install and run
 
@@ -19,6 +19,22 @@ python3 -m venv .venv
 You can also use `.venv/bin/python -m core` with the same arguments. The demo creates two accounts, uses one as the caller to maintain the other's data, and produces three synthetic resting-heart-rate observations (60, 70, 80 bpm) and an HTML report with a mean of 70 bpm. Repeated runs reuse the demo accounts and connection. JSON output includes the report's absolute path.
 
 The demo uses file keys exclusively for synthetic sources. Normal execution uses the system keyring and fails if keys are unavailable. The database and reports rely on local permissions and disk protection; they are not encrypted.
+
+## Bind Oura
+
+Run in your own local interactive terminal (no demo keys):
+
+```sh
+.venv/bin/health-weave oura bind
+.venv/bin/health-weave oura status
+.venv/bin/health-weave oura guide
+```
+
+The wizard creates a primary default Account on first use, or asks you to choose one for an existing runtime. It separately selects the owner. Each Account binds one Oura user; multiple Accounts retain independent grants. Use `--actor ACTOR_ID` before `oura` and `--account OWNER_ID` after `bind` to select caller and owner explicitly. To add a family member, run `--actor ACTOR_ID accounts create "Name"` first.
+
+Register an Oura application when prompted. The [offline registration guide](core/applications/resources/oura-registration.html) includes screenshot slots. Register exactly `http://localhost:8765/oura/callback` (or the port printed with `oura bind --port PORT`). Enter Client ID and Secret in the terminal; Secret input is hidden. Do not send secrets or callback URLs to an agent. The wizard opens consent after five seconds and closes its loopback receiver after success, denial, cancellation, timeout or failure. Browser and terminal must run on the same computer, unless you arrange loopback forwarding.
+
+The independent `data/providers/oura/auth.sqlite3` stores encrypted secrets/tokens using a system-keyring key, with separate bindings per Account. Only `personal` permission is requested for stable identity; no health sync runs. `oura status --account OWNER_ID` shows safe metadata. After a saved-token or core-commit failure, use `oura recover --account OWNER_ID` with the original caller; unsaved/expired tokens require reauthorization. Reauthorization preserves the connection and cannot change owners. Token refresh, secret rotation, disconnection and authorization deletion are not implemented. Purging health data does not revoke the platform grant. See [binding design and schema](docs/oura-api/binding.md).
 
 ## Commands and runtime data
 
@@ -71,7 +87,7 @@ ops/                 # operational tooling and Skill packaging
 tests/               # synthetic regression tests
 ```
 
-Adapters and applications assemble ordinary Python components in their own `plugins.py` modules. Engine receives adapter instances and does not load plugins or execute analyzers. API and Skill are trusted in-process Python entry points; no HTTP service is provided. A versioned Agent Skill bundles the application for installation.
+Adapters and applications assemble ordinary Python components in their own `plugins.py` modules. Engine receives adapter instances and does not load plugins or execute analyzers. API and Skill are trusted in-process Python entry points; Oura binding uses a temporary local OAuth callback server. A versioned Agent Skill bundles the application for installation.
 
 `health-weave` is the distribution and command name; `core` is the Python package. Editable installation generates ignored `health_weave.egg-info/` metadata. Keep it while using the editable installation; it is recreated by installation and is not source code.
 
@@ -101,4 +117,4 @@ Build the consumer Skill with the project environment:
 
 The result is `dist/health-weave-<version>.skill.zip`, a ZIP archive containing a `health-weave/` Skill directory, an application wheel, and an installation helper. Extract the directory into the agent's Skill location. The agent follows `SKILL.md` and runs `python3 scripts/install.py` from that directory; no source checkout is needed. Installation uses one reusable `~/.health-weave/runtime/` environment and downloads Python dependencies. Records default to `~/.health-weave/record/`.
 
-Maintain the consumer instructions in `ops/skills/SKILL.md.template`; the builder renders `SKILL.md` and takes the application and Skill version from `pyproject.toml`. Keep the template aligned with implemented capabilities. The current package supports synthetic sources, synchronization, queries, reports, and personalized data-consumption scripts; Oura/WHOOP authorization is not yet available. Build products are ignored by Git.
+Maintain the consumer instructions in `ops/skills/SKILL.md.template`; the builder renders `SKILL.md` and takes the application and Skill version from `pyproject.toml`. Keep the template aligned with implemented capabilities. The current package supports synthetic sources, synchronization, queries, reports, and personalized data-consumption scripts; Oura interactive authorization is available; Oura health sync and WHOOP authorization are not implemented. Build products are ignored by Git.

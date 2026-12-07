@@ -4,7 +4,7 @@
 
 ## 项目目标与当前能力
 
-Health Weave 是面向智能体和家庭的本地多数据源健康系统。每个 `Account` 可以关联连接、拥有统一健康数据并发起操作。`core/` 当前使用合成来源贯通加密归档、Observation 整合、查询、分析和 HTML 报告。Oura 和 WHOOP 接入尚未实现。
+Health Weave 是面向智能体和家庭的本地多数据源健康系统。每个 `Account` 可以关联连接、拥有统一健康数据并发起操作。`core/` 当前使用合成来源贯通加密归档、Observation 整合、查询、分析和 HTML 报告。已实现 Oura OAuth 绑定；尚未实现 Oura 健康同步和 WHOOP 接入。
 
 开发前阅读[架构](docs/design/architecture.md)、[健康模型](docs/design/health-model.md)、[运行能力](docs/design/runtime.md)和[名词表](docs/glossary.md)。目标设计不代表已实现能力。分层、扩展组件或核心实体改名时同步更新名词表。
 
