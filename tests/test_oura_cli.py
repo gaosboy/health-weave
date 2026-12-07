@@ -1,0 +1,137 @@
+import io
+import json
+from pathlib import Path
+import socket
+import tempfile
+import threading
+import unittest
+from urllib.error import HTTPError
+from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.request import urlopen
+from unittest.mock import patch
+
+from core.bootstrap import bootstrap
+from core.language.models import HealthError
+from test_oura import Keys, Platform
+
+
+class CallbackTests(unittest.TestCase):
+    def server(self, complete=lambda **kwargs: 'saved'):
+        from core.infrastructure.oauth_callback import OAuthCallback
+        server = OAuthCallback(port=0, state='expected-state', complete=complete, path='/oura/callback')
+        self.addCleanup(server.close)
+        return server
+
+    def fetch(self, server, query, path='/oura/callback'):
+        try:
+            with urlopen(f'http://localhost:{server.port}{path}?{query}', timeout=3) as response:
+                return response.status, response.read().decode()
+        except HTTPError as error:
+            with error:
+                return error.code, error.read().decode()
+
+    def test_success_only_after_save_and_socket_is_released(self):
+        saved = []
+        def complete(**kwargs):
+            saved.append(kwargs['code'])
+            return 'confirmed'
+        server = self.server(complete)
+        responses = []
+        thread = threading.Thread(target=lambda: responses.append(self.fetch(server, 'state=expected-state&code=synthetic-code')))
+        thread.start()
+        self.assertEqual(server.wait(timeout=2), 'confirmed')
+        thread.join()
+        self.assertEqual(saved, ['synthetic-code'])
+        self.assertEqual(responses[0][0], 200)
+        self.assertNotIn('synthetic-code', responses[0][1])
+        port = server.port
+        server.close()
+        with socket.socket() as sock:
+            self.assertNotEqual(sock.connect_ex(('127.0.0.1', port)), 0)
+
+    def test_wrong_state_duplicate_fields_and_other_paths_do_not_consume_session(self):
+        server = self.server()
+        responses = []
+        def browser():
+            for query, path in [('state=wrong&code=x', '/oura/callback'),
+                                ('state=%E4%B8%AD%E6%96%87&code=x', '/oura/callback'),
+                                ('state=expected-state&code=x&code=y', '/oura/callback'),
+                                ('state=expected-state&code=x', '/favicon.ico'),
+                                ('state=expected-state&code=x', '/oura/callback')]:
+                responses.append(self.fetch(server, query, path)[0])
+        thread = threading.Thread(target=browser)
+        thread.start()
+        self.assertEqual(server.wait(timeout=3), 'saved')
+        thread.join()
+        self.assertEqual(responses, [400, 400, 400, 404, 200])
+
+    def test_timeout_and_failed_save_never_show_success(self):
+        server = self.server()
+        with self.assertRaises(HealthError) as error:
+            server.wait(timeout=0.01)
+        self.assertEqual(error.exception.code, 'OAUTH_TIMEOUT')
+        server.close()
+        def fail(**kwargs):
+            raise HealthError('KEY_UNAVAILABLE', 'Synthetic save failure')
+        server = self.server(fail)
+        responses = []
+        thread = threading.Thread(target=lambda: responses.append(self.fetch(server, 'state=expected-state&code=x')))
+        thread.start()
+        with self.assertRaises(HealthError) as error:
+            server.wait(timeout=2)
+        thread.join()
+        self.assertEqual(error.exception.code, 'KEY_UNAVAILABLE')
+        self.assertEqual(responses[0][0], 400)
+        self.assertNotIn('绑定成功', responses[0][1])
+
+
+class WizardTests(unittest.TestCase):
+    def test_wizard_selects_family_owner_and_uses_temporary_listener(self):
+        from core.applications.cli.oura import bind
+        from core.adapters.link.oura import OuraLink
+        with tempfile.TemporaryDirectory() as root:
+            runtime = bootstrap(root, key_store=Keys())
+            primary = runtime.operations().accounts.initialize()
+            family = runtime.operations(primary.account_id).accounts.create('Family')
+            runtime.engine.links['oura'] = OuraLink(runtime.paths, runtime.archive, request=Platform())
+            with socket.socket() as probe:
+                probe.bind(('127.0.0.1', 0))
+                port = probe.getsockname()[1]
+            answers = iter(['y', 'synthetic-client', '', 'y'])
+            output = io.StringIO()
+            browsers = []
+            def open_browser(url):
+                query = parse_qs(urlsplit(url).query)
+                callback = query['redirect_uri'][0] + '?' + urlencode({'state': query['state'][0], 'code': 'synthetic-code'})
+                thread = threading.Thread(target=lambda: urlopen(callback, timeout=3).close())
+                thread.start()
+                browsers.append(thread)
+                return True
+            result = bind(runtime, actor=None, account_id=family.account_id, port=port,
+                          read=lambda prompt: next(answers), secret=lambda prompt: 'synthetic-secret',
+                          write=lambda value: output.write(str(value) + '\n'),
+                          open_browser=open_browser, pause=lambda seconds: None)
+            for thread in browsers:
+                thread.join()
+            self.assertEqual(result.account_id, family.account_id)
+            self.assertIn('5', output.getvalue())
+            self.assertNotIn('synthetic-secret', output.getvalue())
+            self.assertEqual(runtime.operations(primary.account_id).connections.list(), [])
+
+    def test_noninteractive_binding_fails_without_reading_credentials(self):
+        from core.applications.cli.main import main
+        with tempfile.TemporaryDirectory() as root, patch('sys.stdin.isatty', return_value=False), patch('builtins.input', side_effect=AssertionError('must not read')):
+            output = io.StringIO()
+            with patch('sys.stdout', output):
+                code = main(['--runtime-dir', root, 'oura', 'bind'])
+            self.assertEqual(code, 1)
+            self.assertEqual(json.loads(output.getvalue())['error']['code'], 'INTERACTIVE_TERMINAL_REQUIRED')
+
+    def test_packaged_guide_can_be_exported_without_runtime_or_keys(self):
+        from core.applications.cli.oura import guide
+        with tempfile.TemporaryDirectory() as root:
+            result = guide(Path(root), open_browser=lambda url: False)
+            html = Path(result['path']).read_text()
+            self.assertIn('Client ID', html)
+            self.assertIn('localhost:8765/oura/callback', html)
+            self.assertNotIn('http://127.0.0.1:', html)

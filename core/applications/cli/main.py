@@ -1,5 +1,6 @@
 import argparse
 import json
+import sys
 from pathlib import Path
 from ...bootstrap import bootstrap
 from ...infrastructure.files import atomic_write
@@ -32,7 +33,7 @@ def demo(runtime):
 
 
 def parser():
-    result = argparse.ArgumentParser(prog='health-weave', description='Local multi-source health system; built-in sources are synthetic.')
+    result = argparse.ArgumentParser(prog='health-weave', description='Local health system with synthetic sources and Oura account binding.')
     result.add_argument('--runtime-dir', type=Path)
     result.add_argument('--output-dir', type=Path)
     result.add_argument('--actor', help='Calling Account ID; distinct from the data Owner')
@@ -41,6 +42,14 @@ def parser():
     commands.add_parser('init')
     commands.add_parser('demo', help='Run the synthetic end-to-end example, using demo-only file keys')
     commands.add_parser('sources')
+    oura = commands.add_parser('oura', help='Bind Oura accounts; health sync is not yet available').add_subparsers(dest='oura_command', required=True)
+    binding = oura.add_parser('bind', help='Run in a user-controlled interactive terminal')
+    binding.add_argument('--account', help='Owner Account ID or self; otherwise choose interactively')
+    binding.add_argument('--port', type=int, default=8765)
+    binding.add_argument('--timeout', type=int, default=600)
+    for name in ('status', 'recover'):
+        oura.add_parser(name).add_argument('--account', default='self')
+    oura.add_parser('guide')
     accounts = commands.add_parser('accounts').add_subparsers(dest='account_command', required=True)
     accounts.add_parser('list')
     accounts.add_parser('create').add_argument('display_name')
@@ -64,9 +73,25 @@ def parser():
 def main(argv=None):
     args = parser().parse_args(argv)
     try:
+        if args.command == 'oura' and args.oura_command == 'bind':
+            if not sys.stdin.isatty():
+                raise HealthError('INTERACTIVE_TERMINAL_REQUIRED', 'Run health-weave oura bind directly in a user-controlled terminal; never pipe secrets or send them through chat')
+            if args.demo_keys:
+                raise HealthError('REAL_SOURCE_KEYS_REQUIRED', 'Remove --demo-keys before binding Oura')
         runtime = bootstrap(args.runtime_dir, output_dir=args.output_dir, demo_keys=args.demo_keys or args.command == 'demo')
         ops = runtime.operations(args.actor, client='cli')
-        if args.command == 'init':
+        if args.command == 'oura':
+            from .oura import bind, guide, select_ops, read_line, write_line
+            if args.oura_command == 'guide':
+                result = guide(runtime.paths.output)
+            elif args.oura_command == 'bind':
+                result = bind(runtime, actor=args.actor, account_id=args.account, port=args.port, timeout=args.timeout)
+            else:
+                ops = select_ops(runtime, args.actor, read=read_line, write=write_line, interactive=False)
+                operation = ops.authorization.status if args.oura_command == 'status' else ops.authorization.recover
+                result = operation('oura', account_id=args.account)
+            response = {'ok': True, 'result': result}
+        elif args.command == 'init':
             response = {'ok': True, 'result': {'runtime_dir': str(runtime.paths.root), 'status': 'ready'}}
         elif args.command == 'demo':
             response = {'ok': True, 'result': demo(runtime)}
@@ -94,6 +119,8 @@ def main(argv=None):
                 if name == 'explain':
                     params['entity_id'] = args.entity_id
             response = handle_request(ops, runtime.paths, {'operation': operation, 'params': params})
+    except (KeyboardInterrupt, EOFError):
+        response = {'ok': False, 'error': HealthError('OAUTH_CANCELLED', 'Interactive operation cancelled; temporary callback service closed').to_dict()}
     except HealthError as error:
         response = {'ok': False, 'error': error.to_dict()}
     except Exception:

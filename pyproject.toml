@@ -14,3 +14,6 @@ health-weave = "core.applications.cli.main:main"
 
 [tool.setuptools.packages.find]
 include = ["core", "core.*"]
+
+[tool.setuptools.package-data]
+"core.applications.resources" = ["*.html"]
