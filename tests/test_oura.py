@@ -251,3 +251,15 @@ class OuraTests(unittest.TestCase):
         self.assertEqual(result['errors'][0]['code'], 'AUTHORIZATION_EXPIRED')
         self.assertEqual(len(result['connections']), 1)
         self.assertEqual(ops.authorization.recover('oura')['status'], 'succeeded')
+
+    def test_recovery_of_multiple_staged_authorizations_is_idempotent(self):
+        from unittest.mock import patch
+        ops = self.setup_ops()
+        for _ in range(2):
+            with patch.object(self.runtime.engine, '_confirm_authorization', side_effect=HealthError('SYNTHETIC_FAILURE', 'Synthetic')):
+                with self.assertRaises(HealthError):
+                    self.finish(ops, self.prepare(ops))
+        result = ops.authorization.recover('oura')
+        self.assertEqual(result['status'], 'succeeded')
+        self.assertEqual(len(result['connections']), 1)
+        self.assertEqual(result['errors'], [])

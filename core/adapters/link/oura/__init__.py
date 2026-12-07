@@ -117,6 +117,8 @@ class OuraLink:
     def _finish(self, store, actor, owner, session_id):
         with store.connect() as db:
             row = self._session(db, actor, owner, session_id)
+            if row['status'] in ('completed', 'superseded'):
+                return None
             if row['status'] == 'bound':
                 binding = db.execute('SELECT * FROM bindings WHERE connection_id=?', (row['connection_id'],)).fetchone()
                 return Connection(binding['connection_id'], owner, 'oura', binding['oura_user_id'])
