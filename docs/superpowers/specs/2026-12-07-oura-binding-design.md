@@ -1,0 +1,13 @@
+# Oura account binding
+
+Approved in conversation on 2026-12-07, including one-to-one local/platform accounts and simultaneous bindings for different owners.
+
+The interactive `health-weave oura bind` command chooses a persistent default caller and an explicit owner. On an empty runtime it creates the primary Account through a public operation. Existing runtimes without a default require selection; bootstrap remains dependency assembly. `self` continues to mean the caller.
+
+Applications use public ToolChain authorization operations; Engine invokes an injected Link authorization capability. Oura owns application credentials, OAuth protocol, platform identity and an independent `data/providers/oura/auth.sqlite3`. Application secrets, access/refresh tokens and PKCE verifiers are encrypted using a system-keyring key. Account and platform-user uniqueness are enforced independently. Different owners can reuse an application and retain separate grants. Reauthorization preserves the connection ID and cannot reassign ownership.
+
+Authorization uses code flow, state and S256 PKCE. Request only `personal` for stable identity. Treat granted scopes as unknown unless explicitly returned by the token endpoint. Read only the stable ID from personal_info; do not integrate health content. Store tokens before fetching identity, then stage the private binding, commit the core connection, and confirm the private binding. Public recovery reconciles staged tokens/bindings without exchanging a code twice. Callback success means both stores confirmed. Failed exchanges require a fresh authorization; pending grants never enable sync.
+
+A temporary loopback-only HTTP server starts before the five-second browser countdown. The registered callback defaults to http://localhost:8765/oura/callback; configurable ports require the exact matching registered URI. Validate host, path, query cardinality and state. Suppress callback request logs. Close on success, denial, cancellation, timeout or failure. Invalid unsolicited callbacks do not terminate the valid session. No background daemon. Remote terminals require browser/loopback forwarding explained in the guide.
+
+Ship a local HTML registration guide with screenshot slots inside the wheel. The consumer Skill directs agents to a user-controlled interactive terminal, keeps secrets out of chat/tool transcripts and explains callbacks, account scope and recovery. Do not start real OAuth during development. Test with synthetic platform responses and injected keys only. Oura health sync, automatic refresh/revocation and WHOOP remain outside this round.
