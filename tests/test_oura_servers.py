@@ -71,3 +71,16 @@ class OuraServerTests(unittest.TestCase):
         self.assertEqual(self.platform.calls[0][0], 'https://api.ouraring.com/oauth/token')
         apps = ops.authorization.applications('oura')
         self.assertEqual(apps[0]['authorization_server'], 'modern')
+
+    def test_unsupported_database_version_is_not_migrated(self):
+        ops = self.setup_ops()
+        self.prepare(ops)
+        store = self.link._store()
+        with store.connect() as db:
+            db.execute('ALTER TABLE sessions DROP COLUMN authorization_server')
+            db.execute('UPDATE metadata SET version=999')
+        with self.assertRaises(HealthError) as caught:
+            self.link._store()
+        self.assertEqual(caught.exception.code, 'SCHEMA_INCOMPATIBLE')
+        with closing(sqlite3.connect(store.path)) as db:
+            self.assertNotIn('authorization_server', {r[1] for r in db.execute('PRAGMA table_info(sessions)')})
