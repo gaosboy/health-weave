@@ -17,7 +17,8 @@ Health Weave 是面向智能体和家庭的本地多数据源健康系统。每�
 - `core/adapters/`：接入与整合适配器。各来源自行管理平台账号、凭据和原始协议，适配器自行装配扩展。
 - `core/toolchain/`：公共操作。应用健康读写通过此层进入 Engine。
 - `core/applications/`：CLI、API、Skill、分析器和报告。应用侧装配并执行分析组件。
-- `core/infrastructure/`：通用 I/O、加密和密钥库。按需增加随包资源，不建立占位子系统。
+- `core/infrastructure/`：通用 I/O、加密和密钥库，不建立占位子系统。
+- `resources/`：全项目共享的静态资源，包括模板、离线指引、样式和图片。共享资源统一放在仓库根目录，不放在应用目录下；消费者需要的资源以 `core.resources` 随包分发，生成文件放入运行目录的 output。此目录不得存放凭据、运行配置、数据库或私人数据。
 
 两端分别在自己的 `plugins.py` 中显式装配扩展。组件声明 `contract_version="1"` 及组件版本，装配时校验接口。`bootstrap()` 只组装依赖，Engine 不发现、安装或加载插件。
 

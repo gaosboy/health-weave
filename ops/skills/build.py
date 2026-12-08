@@ -46,7 +46,7 @@ def build(output_dir):
     with tempfile.TemporaryDirectory(prefix='health-weave-skill-') as tmp:
         source = Path(tmp) / 'source'
         source.mkdir()
-        files = subprocess.check_output(['git', 'ls-files', '-z', '--', 'core', 'pyproject.toml', 'LICENSE'], cwd=ROOT).decode().split('\0')
+        files = subprocess.check_output(['git', 'ls-files', '-z', '--', 'core', 'resources', 'setup.py', 'pyproject.toml', 'LICENSE'], cwd=ROOT).decode().split('\0')
         for name in filter(None, files):
             original = ROOT / name
             if original.is_symlink():

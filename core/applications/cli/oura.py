@@ -12,9 +12,17 @@ from ...infrastructure.oauth_callback import OAuthCallback
 from ...language.models import HealthError
 
 
-def guide(output_dir, *, open_browser=webbrowser.open):
-    path = output_dir / 'guides/oura-registration.html'
-    atomic_write(path, files('core.applications.resources').joinpath('oura-registration.html').read_bytes())
+def guide(output_dir, *, language='zh', open_browser=webbrowser.open):
+    pages = {'zh': 'oura-registration.html', 'en': 'oura-registration-en.html'}
+    if language not in pages:
+        raise HealthError('INVALID_GUIDE_LANGUAGE', 'Choose zh or en for the Oura registration guide')
+    source = files('core.resources')
+    destination = output_dir / 'guides'
+    assets = [*pages.values(), 'oura-registration.css',
+              *(f'imgs/img-{number}.png' for number in range(1, 5))]
+    for name in assets:
+        atomic_write(destination / name, source.joinpath(name).read_bytes())
+    path = destination / pages[language]
     try:
         opened = bool(open_browser(path.as_uri()))
     except Exception:

@@ -17,7 +17,8 @@ Read the [architecture](docs/design/architecture.md), [health model](docs/design
 - `core/adapters/`: source and merge adapters. Each source owns its platform accounts, credentials, and raw protocol; adapters assemble their own extensions.
 - `core/toolchain/`: public operations. Application health reads and writes enter Engine through this layer.
 - `core/applications/`: CLI, API, Skill, analyzers, and reports. Applications assemble and execute analysis components.
-- `core/infrastructure/`: shared technical I/O, encryption, and key stores. Add bundled resources only when required; do not create placeholder subsystems.
+- `core/infrastructure/`: shared technical I/O, encryption, and key stores. Do not create placeholder subsystems.
+- `resources/`: project-wide static resources, including templates, offline guides, styles, and images. Keep shared assets at this repository root, rather than under an application. Package required consumer assets as `core.resources`; generated files belong in runtime output. Never store credentials, runtime configuration, databases, or private data here.
 
 Each side assembles extensions explicitly in its `plugins.py`. Components declare `contract_version="1"` and a component version; assembly validates interfaces. `bootstrap()` only assembles dependencies. Engine does not discover, install, or load plugins.
 

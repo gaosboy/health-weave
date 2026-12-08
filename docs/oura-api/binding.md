@@ -66,7 +66,9 @@ SQLite 无法跨文件强制外键，Engine 在接受授权操作前验证核心
 
 ## 注册指引维护
 
-单文件资源位于 [oura-registration.html](../../core/applications/resources/oura-registration.html)，随 wheel 分发，`oura guide` 将其导出到 `output/guides/` 并尝试打开。四个 `figure[data-screenshot]` 分别预留应用列表、注册表单、凭据位置和授权页面截图。可嵌入脱敏后的 data URI 图片，保持单文件离线可用。不要提交真实 Secret、令牌、私人授权页面或用户资料。
+共享资源位于根目录 `resources/`：[中文版](../../resources/oura-registration.html)与[英文版](../../resources/oura-registration-en.html)通过链接切换，共用 `oura-registration.css` 和 `imgs/img-1.png` 至 `img-4.png`。四张截图依次展示应用列表、注册表单、凭据位置和授权页；第四张是其他应用的较广权限示例，图注说明本轮绑定仅需个人资料权限。
+
+资源以 `core.resources` 随 wheel 分发。`oura guide` 默认打开中文，`oura guide --language en` 打开英文；两者都会将两种页面、样式和一份共用图片导出到 `output/guides/`，安装版也可离线浏览。图片可点击查看原图。替换截图时应遮挡凭据和私人信息，不要提交真实 Secret、令牌或私人授权资料。
 
 ## 应用复用与新平台兼容
 

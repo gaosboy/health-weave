@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="oura-registration.css">
+<title>Connect your Oura account · Health Weave</title>
+</head>
+<body>
+<header>
+  <div class="topline"><div class="brand">HEALTH WEAVE / OURA</div><a class="language" href="oura-registration.html" lang="zh-CN" hreflang="zh-CN">中文 →</a></div>
+  <h1>Connect Oura to<br>your local account.</h1>
+  <p>Register an Oura application, then return to your terminal to authorize it. The process runs between your computer and Oura. Each family member can connect their own account.</p>
+  <div class="route" aria-label="Connection process"><span>Register an app</span><b>→</b><span>Enter credentials</span><b>→</b><span>Sign in and authorize</span><b>→</b><span>Connected</span></div>
+</header>
+<main>
+<nav aria-label="Guide navigation">
+  <a href="#prepare">Before you start</a><a href="#register">01 · Register an Oura app</a><a href="#credentials">02 · Return to your terminal</a><a href="#authorize">03 · Sign in and authorize</a><a href="#complete">04 · Check the connection</a><a href="#help">Troubleshooting</a>
+  <p>For local macOS / Linux.<br>This release connects accounts.<br>Health data sync is not implemented.</p>
+</nav>
+<article>
+<section id="prepare">
+  <h2>Before you start</h2>
+  <p>Have your Oura account ready. In a <strong>terminal you control</strong>, run:</p>
+  <pre><code>health-weave oura bind</code></pre>
+  <p>On first use, the wizard creates a default primary-user Account, or lets you choose the primary user from existing accounts. Then select the Account that will own this connection. Each Account connects to one Oura account; multiple family members can keep their connections at the same time.</p>
+  <div class="note">Already registered an Oura application? Answer yes in the terminal and skip to step 02. Family members can authorize the same application separately.</div>
+</section>
+<section id="register">
+  <h2><small>01 / APPLICATION</small>Register an Oura application</h2>
+  <p>Open <a href="https://developer.ouraring.com/applications" target="_blank" rel="noreferrer noopener">Oura Developer Applications</a>, sign in, and select <strong>Create New</strong>. Complete the current form. Click any screenshot to see it at full size.</p>
+  <figure data-screenshot="applications"><a href="imgs/img-1.png" target="_blank" rel="noopener" aria-label="Open screenshot 1 at full size"><img src="imgs/img-1.png" width="3104" height="2408" alt="Oura Developer Your Applications page with the Create New button circled" loading="lazy"></a><figcaption>01 · Select Create New on the Your Applications page.</figcaption></figure>
+  <table><thead><tr><th>Form field</th><th>What to enter</th></tr></thead><tbody>
+    <tr><td>Display Name</td><td>Choose a recognizable name, such as Health Weave Local.</td></tr>
+    <tr><td>Description / Website / Contact Email</td><td>Provide your actual project purpose, website, and contact email. For example: local personal and family health management. Use accurate information as required by the form.</td></tr>
+    <tr><td>Redirect URI</td><td><code>http://localhost:8765/oura/callback</code><br>Use the exact address printed by the terminal. Hostname, port, path, and trailing slash must match.</td></tr>
+    <tr><td>Permissions / Scopes</td><td>Enable Personal Info access to identify the Oura user. This release's account connection does not need other health data permissions.</td></tr>
+    <tr><td>Privacy Policy / Terms of Service and other required fields</td><td>Describe your actual usage. Any required policy or terms must match real behavior; this guide is not a published policy.</td></tr>
+  </tbody></table>
+  <p>If you choose a different port with <code>--port</code>, register the address shown in the terminal. Keep <code>http</code> and <code>localhost</code> as printed. If the platform rejects a local HTTP callback, retain the error for troubleshooting rather than registering a remote address that cannot reach your program.</p>
+  <figure data-screenshot="application-form"><a href="imgs/img-2.png" target="_blank" rel="noopener" aria-label="Open screenshot 2 at full size"><img src="imgs/img-2.png" width="3104" height="2408" alt="Oura New Application form with an arrow pointing to Redirect URIs and the localhost callback address" loading="lazy"></a><figcaption>02 · Enter the complete callback address in Redirect URIs. Fill in other fields and permissions according to your actual use.</figcaption></figure>
+  <p>Save the application, then find its <strong>Client ID</strong> (also called App ID) and <strong>Client Secret</strong>.</p>
+  <figure data-screenshot="client-credentials"><a href="imgs/img-3.png" target="_blank" rel="noopener" aria-label="Open screenshot 3 at full size"><img src="imgs/img-3.png" width="3104" height="2408" alt="Oura application details showing the Client ID and Client Secret locations with credentials obscured" loading="lazy"></a><figcaption>03 · Find Client ID and Client Secret in the application details. Copy them only into your own local terminal.</figcaption></figure>
+</section>
+<section id="credentials">
+  <h2><small>02 / LOCAL TERMINAL</small>Enter credentials in your terminal</h2>
+  <p>The terminal guides you through application credentials, browser authorization, and saving the connection. If an application is already saved locally, choose its number or press Enter to reuse encrypted credentials. Enter <code>n</code> to configure another application. For a new application, paste its Client ID and Client Secret when prompted.</p>
+  <p>Secret input is hidden. A confirmation hint then shows its first and last four characters, such as <code>abcd-********-wxyz</code>; values of eight characters or fewer are fully masked. Surrounding paste whitespace is trimmed, and internal whitespace or control characters are rejected. Enter <code>r</code> at confirmation to re-enter a Secret, including for a saved application. Only the confirmed value is saved. Confirm the callback address and continue.</p>
+  <p>Secrets and authorization tokens are encrypted in a separate local authorization database. The operating system keyring holds the encryption key. Credentials are not written to health data tables. If keyring is unavailable, repair the system key store before continuing; do not use demo keys.</p>
+  <div class="note">Your agent does not need your Secret. Enter it only in your own terminal. Keep it out of chats, shell pipelines, and command-line arguments.</div>
+</section>
+<section id="authorize">
+  <h2><small>03 / CONSENT</small>Sign in as the data owner</h2>
+  <p>The program starts a temporary local callback server, prints the authorization URL, and opens your browser after a <strong>five-second countdown</strong>. If it does not open automatically, visit the URL shown in the terminal. The terminal displays the remaining callback wait time, up to ten minutes by default.</p>
+  <p>Check that the signed-in Oura user belongs to the selected Account, then grant personal information access to confirm a stable user ID. The modern server uses <code>extapi:personal</code>; the legacy server uses <code>personal</code>. This release does not request sleep, activity, or heart rate permissions.</p>
+  <figure data-screenshot="consent"><a href="imgs/img-4.png" target="_blank" rel="noopener" aria-label="Open screenshot 4 at full size"><img src="imgs/img-4.png" width="2370" height="2710" alt="Consent page for a different example application, Data4Oura, showing Allow all and several permissions" loading="lazy"></a><figcaption>04 · This example from another application shows broader permissions. Health Weave currently requests personal information only. You do not need to select Allow all or grant every health permission shown here.</figcaption></figure>
+  <p>Oura redirects your browser to the local address with a one-time authorization code. The program exchanges that code using PKCE, checks the Oura user ID, saves the authorization, and connects it to the Account. Keep your terminal open until saving completes. Your browser and terminal should run on the same computer.</p>
+</section>
+<section id="complete">
+  <h2><small>04 / CONNECTED</small>Wait for the success confirmation</h2>
+  <p>The success page appears after the authorization and local connection have been saved. It attempts to close the tab after three seconds; close it manually if your browser blocks that action. After the terminal confirms success, the temporary server remains responsive for five seconds, then shuts down. Ctrl-C can end that countdown early without removing the saved connection. A later page refresh failing to connect is expected.</p>
+  <pre><code>health-weave oura status
+health-weave oura status --account ACCOUNT_ID</code></pre>
+  <p>Status shows the owner, Oura user ID, and token expiry without printing tokens. Run the binding command again for another Account; each Oura user must authorize separately. Reauthorization updates the same pairing and does not automatically move a connection to another account.</p>
+</section>
+<section id="help">
+  <h2>Troubleshooting</h2>
+  <details><summary>The authorization page shows 400 invalid_request</summary><p>Check the Client ID and registered callback address first. If they match, a newly registered application may be incompatible with the legacy authorization server. Run <code>health-weave oura bind --oauth-server modern</code>, reuse your saved application, and keep the original callback address. Use <code>--oauth-server legacy</code> only for a legacy application. The program pins the authorization and token servers together. If the authorization page fails before a callback, no token has been saved; restart the binding command.</p></details>
+  <details><summary>The callback reports invalid_scope / No valid scope was requested</summary><p>The modern server requires <code>extapi:personal</code>, rather than bare <code>personal</code>. Upgrade to version 0.1.2 or later and restart binding with your saved application. Also check that the application allows personal information access. This error means the requested scope was invalid; it does not mean the user denied consent. No token exchange has occurred, so recovery, a different callback, and additional health permissions are unnecessary.</p></details>
+  <details><summary>A code was returned, but token authentication failed</summary><p><code>OAUTH_TOKEN_CLIENT_INVALID</code> or <code>OAUTH_TOKEN_UNAUTHORIZED</code> means application authentication failed during the token exchange. Check that Client ID and Secret belong to the same Oura application. Enter <code>r</code> at terminal confirmation to re-enter the Secret and check the masked hint. Do not refresh or reuse a callback code. <code>OAUTH_IDENTITY_UNAUTHORIZED</code> means the later identity request was rejected after token storage.</p></details>
+  <details><summary>The callback does not match, or the port is busy</summary><p>Check the complete URI registered in Oura. To change ports, run <code>health-weave oura bind --port 8766</code> and register <code>http://localhost:8766/oura/callback</code>. Avoid running multiple binding sessions on the same port.</p></details>
+  <details><summary>The terminal and browser run on different computers</summary><p>In SSH sessions, containers, and remote agent environments, localhost points to that environment. Run the command on your own computer, or configure matching loopback port forwarding if you are familiar with SSH. Check the callback address again. The program does not listen on a public interface.</p></details>
+  <details><summary>Authorization succeeded, but saving or the identity request failed</summary><p>If tokens were saved, run <code>health-weave oura recover --account ACCOUNT_ID</code>. Recovery uses the primary user as caller by default; the caller must match the original authorization. If needed, add <code>--actor ACTOR_ID</code> before <code>oura</code>. If tokens were not saved or have expired, restart binding. An authorization code cannot be exchanged twice.</p></details>
+  <details><summary>The Oura account is already connected to another Account</summary><p>Check the selected Account and the Oura user signed in to your browser. The system does not move connections based on email or display name. This release has no command to change pairings, disconnect, or revoke remote authorization. You can manage application access on Oura's platform.</p></details>
+  <details><summary>Canceling, timing out, or denying authorization</summary><p>Press Ctrl-C to cancel. The default callback timeout is ten minutes. Cancellation, denial, timeout, and failure all close the temporary server. Run the command again to restart.</p></details>
+  <details><summary>Updating a Secret or synchronizing health data</summary><p>If an application has no saved grant or connection yet, enter <code>n</code> and configure the same Client ID again to correct a Secret. A shared Secret referenced by saved grants cannot be overwritten. This release implements binding and recovery of saved authorizations. It does not implement Secret rotation for connected applications, automatic token refresh, health data sync, or complete authorization deletion. A successful connection does not mean health records have been collected.</p></details>
+</section>
+<footer>Health Weave · Authorization flow checked against <a href="https://cloud.ouraring.com/docs/authentication" target="_blank" rel="noreferrer noopener">Oura OAuth documentation</a> on 2026-12-08. No external scripts, tracking, or remote images. Both language pages share local screenshots and styles for offline viewing.</footer>
+</article>
+</main>
+</body>
+</html>
