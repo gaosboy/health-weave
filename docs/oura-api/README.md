@@ -33,3 +33,5 @@
 这些差异未被原始 OpenAPI 1.43 完整表达；原始快照保留不变。平台变更的交叉参考：[Home Assistant 新平台兼容报告](https://github.com/louispires/Oura-Home-Assistant-Integration/issues/71)、[HealthLog 授权服务器说明](https://docs.healthlog.dev/guides/connect-oura/)。本轮确认了登录页可达性，尚未实际登录、授权或交换真实 Token。
 
 授权库仍为 schema 1，增加兼容的 `authorization_server` 列。已有 session 和 binding 默认视为 legacy，避免将已发出的 code 送到新端点；已有应用配置默认以 modern 重试。密文、Account 归属和连接 ID 保持不变。可通过公共操作列出应用的 Client ID、回调和服务器并复用已加密 Secret，不向应用层返回 Secret。
+
+修复版应用与消费 Skill 版本为 `0.1.1`，以便从旧包正常升级。验证：80 项合成/临时目录测试通过（ResourceWarning 按错误处理），覆盖端点配对、issuer、旧库事务迁移、未绑定 Secret 修正、重复回调、空闲连接、取消和关闭中断；editable 安装、pip check、合成演示、wheel 脱离源码执行、指引打包与原始 JSON 语法检查通过。成功页使用合成回调在浏览器检查，确认显示正常、清除查询参数、提供关闭倒计时。无真实登录、Token 交换或健康数据采集。

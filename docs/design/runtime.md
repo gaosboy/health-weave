@@ -1,6 +1,6 @@
 # 运行能力与公共操作
 
-版本：`health-weave 0.1.0`，Language 扩展契约 `1`，SQLite schema `1`。
+版本：`health-weave 0.1.1`，Language 扩展契约 `1`，SQLite schema `1`。
 
 本文描述已实现能力；目标设计见[架构](architecture.md)和[统一模型](health-model.md)。健康同步使用合成来源；Oura 可通过显式交互命令授权绑定，WHOOP 未实现。
 
@@ -132,8 +132,12 @@ CLI 为 JSON 命令行入口；API 没有常驻 HTTP 服务，Oura 授权使用�
 
 Oura Link 组件版本 `1`，独立授权库 schema `1`，API `v2`，尚无健康 mapper。每个 Account 最多绑定一个 Oura 用户，每个 Oura 用户只能归属一个 Account；多个家庭账户的授权独立保留。授权使用随机 state 与 S256 PKCE，申请 `personal`，只保留 personal_info 的稳定 ID。Token 响应未返回 scope 时授权范围记为未知，不依赖已弃用的回调 scope。
 
-Engine 通过可选 AuthorizationAdapter 能力调用 Link，经 `ops.authorization.prepare/complete/status/recover/cancel` 暴露公共操作。Secret 仅由用户在终端隐藏输入后经公共操作传给 Link，不在通用 JSON 请求分发中开放凭据操作。授权信息和协议均留在 Link 内部。核心库增加兼容的 `account_defaults` 表，保留 schema `1`；旧目录不自动猜测主用户。
+Engine 通过可选 AuthorizationAdapter 能力调用 Link，经 `ops.authorization.applications/prepare/complete/status/recover/cancel` 暴露公共操作。Secret 仅由用户在终端隐藏输入后经公共操作传给 Link，不在通用 JSON 请求分发中开放凭据操作。授权信息和协议均留在 Link 内部。核心库增加兼容的 `account_defaults` 表，保留 schema `1`；旧目录不自动猜测主用户。
 
-临时回调默认 `http://localhost:8765/oura/callback`，只监听 IPv4 回环。开启监听后倒计时 5 秒打开浏览器，最多等待 600 秒；成功、拒绝、取消和失败后关闭。平台登记是否接受该本地回调仍需真实注册联调。`oura guide` 导出随 wheel 携带的离线 HTML 指引。
+临时回调默认 `http://localhost:8765/oura/callback`，只监听 IPv4 回环。开启监听后倒计时 5 秒打开浏览器，最多等待 600 秒；成功后页面倒计时 3 秒尝试关闭，服务倒计时 5 秒关闭；拒绝、取消和失败也关闭。平台登记是否接受该本地回调仍需真实注册联调。`oura guide` 导出随 wheel 携带的离线 HTML 指引。
 
 授权库加密保存 Secret、Token、PKCE verifier，系统 keyring 使用 `health-weave` 服务及运行目录命名空间。授权码不保存。先保存令牌，再获取平台 ID、暂存绑定、提交核心连接、确认私有绑定；`oura recover --account OWNER_ID` 使用原 actor 恢复已保存令牌和未确认绑定。令牌交换中断但未保存时需重新授权；本轮不实现自动刷新、Secret 轮换、撤销或完整授权删除。健康 purge 不删除授权，不应解释为解绑。详情见 [Oura 绑定说明](../oura-api/binding.md)。
+
+2026-12-08 已修正新平台注册应用与旧授权服务器不兼容的问题：新应用默认 modern（moi 授权/Token 配对），支持 `oura bind --oauth-server legacy`。服务器按会话保存，已有会话以 legacy 兼容迁移；回调含 `iss` 时在接收和 Link 两处核对。旧 cloud 入口 400、新 moi 入口到登录页 302 的比较仅用了非敏感 Client ID 和回调地址，未交换真实 Token。
+
+交互参考 OuraApp：复用加密应用凭据、三步提示、TTY 颜色与 NO_COLOR、每两秒回调等待进度。后台 HTTP 线程不执行平台调用或保存，完全相同的回调可显示已确认结果；不重复消费 code。关闭期间 Ctrl-C 仍释放监听。尚未绑定的应用可修正 Secret，已被保存授权引用的共享 Secret 仍不支持轮换。
