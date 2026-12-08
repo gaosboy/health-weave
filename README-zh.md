@@ -34,7 +34,7 @@ python3 -m venv .venv
 
 向导分三步显示应用凭据、浏览器授权和账号保存，支持终端颜色（遵循 `NO_COLOR`）与回调等待进度；本机已保存的应用可直接复用加密凭据。按向导询问注册 Oura 应用；[离线注册指引](core/applications/resources/oura-registration.html)预留了截图位置。回调地址登记为 `http://localhost:8765/oura/callback`，使用 `oura bind --port PORT` 时以终端显示的新地址为准。在本地终端输入 Client ID 和 Secret，Secret 隐藏输入，不要发送给智能体或粘贴回调 URL。程序倒计时 5 秒打开授权页，成功后页面倒计时 3 秒尝试关闭，服务倒计时 5 秒释放临时回环监听；拒绝、取消、超时或失败也会关闭监听。浏览器和终端应在同一台电脑；远程环境需自行配置回环转发。
 
-独立授权库位于 `data/providers/oura/auth.sqlite3`，Secret 与令牌使用系统 keyring 密钥加密；每个 Account 独立关联。新应用默认使用新版授权与 Token 服务器。回调地址一致但旧 cloud 授权页仍报 `400 invalid_request` 时，用 `oura bind --oauth-server modern` 重试；旧应用可显式使用 `--oauth-server legacy`。会话固定服务器，回调携带 issuer 时进行校验。仅申请 `personal` 权限以确认稳定用户身份，不同步健康记录。`oura status --account OWNER_ID` 查看安全元信息；令牌已保存但身份查询或核心提交失败时，用原调用者运行 `oura recover --account OWNER_ID`。未保存或已过期的令牌需要重新授权。重新授权保留原连接，不自动换绑。尚未实现令牌刷新、应用 Secret 轮换、断开或授权删除；清理健康数据不代表撤销 Oura 授权。见[绑定与数据库说明](docs/oura-api/binding.md)。
+独立授权库位于 `data/providers/oura/auth.sqlite3`，Secret 与令牌使用系统 keyring 密钥加密；每个 Account 独立关联。新应用默认使用新版授权与 Token 服务器。回调地址一致但旧 cloud 授权页仍报 `400 invalid_request` 时，用 `oura bind --oauth-server modern` 重试；旧应用可显式使用 `--oauth-server legacy`。会话固定服务器，回调携带 issuer 时进行校验。仅申请个人资料权限以确认稳定用户身份：modern 发送 `extapi:personal`，legacy 发送 `personal`，不扩大权限、不同步健康记录。`OAUTH_SCOPE_INVALID` 表示平台拒绝了请求的权限，应确认应用允许个人资料访问后重新授权，与用户主动拒绝区分。`oura status --account OWNER_ID` 查看安全元信息；令牌已保存但身份查询或核心提交失败时，用原调用者运行 `oura recover --account OWNER_ID`。未保存或已过期的令牌需要重新授权。重新授权保留原连接，不自动换绑。尚未实现令牌刷新、应用 Secret 轮换、断开或授权删除；清理健康数据不代表撤销 Oura 授权。见[绑定与数据库说明](docs/oura-api/binding.md)。
 
 ## 命令与运行数据
 

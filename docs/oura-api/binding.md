@@ -30,7 +30,7 @@ health-weave oura guide
 | metadata | version | 私有授权库版本，与核心库独立 |
 | applications | client_id 主键；secret 密文；redirect_uri；updated_at；authorization_server | 多用户可共享的注册应用；可修正未被保存授权引用的 Secret；不轮换已绑定应用的共享 Secret |
 | bindings | account_id 主键；oura_user_id 唯一；connection_id 唯一；client_id 外键；tokens 密文；requested_scopes；可空 granted_scopes；expires_at；authorized_at；status；authorization_server | 根据 Account 定位唯一平台账号、连接和授权，保留令牌到期时间 |
-| sessions | session_id 主键；actor_account_id；account_id；client_id 外键；redirect_uri；state_hash；verifier 密文；tokens 密文；created_at；expires_at；status；connection_id；authorization_server | 固定调用者与 Owner，隔离会话并恢复中断的绑定 |
+| sessions | session_id 主键；actor_account_id；account_id；client_id 外键；redirect_uri；state_hash；verifier 密文；tokens 密文；created_at；expires_at；status；connection_id；authorization_server；requested_scopes | 固定调用者与 Owner，隔离会话并恢复中断的绑定 |
 
 SQLite 无法跨文件强制外键，Engine 在接受授权操作前验证核心 Account 的活跃状态；核心 `connections` 维护 Account 外键及 `(source, adapter_account_ref)` 唯一约束。核心库新增 `account_defaults(singleton=1, account_id)`，为向后兼容的增量建表，核心 schema 仍为 `1`；不清库、不自动改绑旧数据。
 
@@ -40,11 +40,11 @@ SQLite 无法跨文件强制外键，Engine 在接受授权操作前验证核心
 
 [官方 OAuth 文档](https://cloud.ouraring.com/docs/authentication)核对日期为 2026-12-07；[本地快照差异](README.md)记录 API 和组件版本。
 
-1. 固定 actor 与 Owner，用户确认后创建 10 分钟有效会话，请求 `personal` 权限；生成随机 state 和 S256 PKCE。
+1. 固定 actor 与 Owner，用户确认后创建 10 分钟有效会话，仅请求个人资料权限（modern 为 `extapi:personal`，legacy 为 `personal`），会话保存实际请求的 scope；生成随机 state 和 S256 PKCE。
 2. 新应用默认选择 modern 授权/Token 服务器，旧应用可显式选择 legacy；服务器固定到会话，回调含 issuer 时先校验，Token 交换不跨端点重试。启动只监听 `127.0.0.1` 的临时 HTTP 接收器。回调 URL 默认 `http://localhost:8765/oura/callback`，不能将登记地址随意改成 IP 或 HTTPS。使用其他端口时同步修改 Oura 应用登记值。
 3. 打印授权 URL，倒计时 5 秒打开浏览器；失败时用户手动访问。SSH/容器用户应在浏览器所在电脑执行，或自行配置匹配端口的回环转发。转移执行环境会改变运行目录与系统 keyring，不会自动带走原账户和授权。
 4. 等待回调期间每两秒显示剩余时间，`--timeout` 限制回调等待，不包含后续同步执行的 Token/身份请求。浏览器回调携带 code。接收器核对 Host、路径、参数基数和 state，错误 state 或无关路径不消费原会话。Link 再次验证 state、issuer、过期时间及 actor/Owner。HTTP 线程只接收和响应，Token 交换与保存均在 `wait()` 调用线程执行，取消后不留下写入授权的后台任务。拒绝授权时不交换令牌。
-5. Link 使用 Client Secret 与 verifier 交换令牌，所有平台请求包含 User-Agent，禁止自动跟随平台 HTTP 重定向。Token 字段校验通过后先加密保存，再查询 personal_info 获取稳定 ID。若 Token 响应缺少 scope，granted_scopes 保持未知；已弃用的回调 scope 不作为授权证据。
+5. Link 使用 Client Secret 与 verifier 交换令牌，所有平台请求包含 User-Agent，禁止自动跟随平台 HTTP 重定向。Token 字段校验通过后先加密保存，再查询 personal_info 获取稳定 ID。Token 返回的 `extapi:personal` 和 `personal` 均识别为个人资料权限，原始字符串保留；若 Token 响应缺少 scope，granted_scopes 保持未知；已弃用的回调 scope 不作为授权证据。
 6. 双向唯一检查后，先暂存私有绑定，Engine 提交核心连接，再确认私有绑定。成功页只在整个操作返回后显示。请求日志关闭，响应不包含 code 或 Token，并使用 no-store、no-referrer 与限制性 CSP。
 7. 成功页通过带 CSP nonce 的脚本清除地址栏查询参数，倒计时 3 秒尝试关闭；终端确认后服务继续响应 5 秒，倒计时结束后关闭 socket。完全相同的回调可再次显示结果，不重复交换 code；其他 code 返回冲突。拒绝、超时、Ctrl-C 和保存失败也释放监听。关闭期间按 Ctrl-C 仍完成监听清理。没有长期 Web 应用。界面显示成功后再刷新出现连接失败为正常现象。
 
@@ -75,3 +75,5 @@ SQLite 无法跨文件强制外键，Engine 在接受授权操作前验证核心
 modern 授权入口为 `https://moi.ouraring.com/oauth/v2/ext/oauth-authorize`，Token 为 `https://moi.ouraring.com/oauth/v2/ext/oauth-token`；legacy 保留 cloud/api 端点。2026-12-08 使用用户本地 Client ID 的未登录入口比较确认旧入口返回 400，新入口跳转登录页 302；未实际登录或交换真实 Token。见[差异与来源记录](README.md)。
 
 兼容迁移在检查 schema 版本之后以 SQLite 显式事务添加 authorization_server 列；旧 session/binding 固定为 legacy，旧应用配置默认 modern，账户、连接和密文保留。未知 schema 版本不执行迁移。交互借鉴 OuraApp 的分步、颜色、凭据复用和退出倒计时；保留 Health Weave 的独立 Account Owner、最小 personal 权限和失败恢复机制。
+
+0.1.2 按 [官方发现快照](oauth-discovery.json) 修正 modern scope 名称。只有 access_denied 算用户拒绝；invalid_scope 返回 OAUTH_SCOPE_INVALID，不交换 Token。用户先前失败的授权需重新开始，不能用 OAuth recover 修复尚未颁发的令牌。不会省略 scope 来申请所有权限。

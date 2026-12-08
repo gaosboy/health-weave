@@ -1,6 +1,6 @@
 # 运行能力与公共操作
 
-版本：`health-weave 0.1.1`，Language 扩展契约 `1`，SQLite schema `1`。
+版本：`health-weave 0.1.2`，Language 扩展契约 `1`，SQLite schema `1`。
 
 本文描述已实现能力；目标设计见[架构](architecture.md)和[统一模型](health-model.md)。健康同步使用合成来源；Oura 可通过显式交互命令授权绑定，WHOOP 未实现。
 
@@ -141,3 +141,5 @@ Engine 通过可选 AuthorizationAdapter 能力调用 Link，经 `ops.authorizat
 2026-12-08 已修正新平台注册应用与旧授权服务器不兼容的问题：新应用默认 modern（moi 授权/Token 配对），支持 `oura bind --oauth-server legacy`。服务器按会话保存，已有会话以 legacy 兼容迁移；回调含 `iss` 时在接收和 Link 两处核对。旧 cloud 入口 400、新 moi 入口到登录页 302 的比较仅用了非敏感 Client ID 和回调地址，未交换真实 Token。
 
 交互参考 OuraApp：复用加密应用凭据、三步提示、TTY 颜色与 NO_COLOR、每两秒回调等待进度。后台 HTTP 线程不执行平台调用或保存，完全相同的回调可显示已确认结果；不重复消费 code。关闭期间 Ctrl-C 仍释放监听。尚未绑定的应用可修正 Secret，已被保存授权引用的共享 Secret 仍不支持轮换。
+
+0.1.2 进一步按官方 OIDC discovery 修正 scope：modern 请求 `extapi:personal`，legacy 请求 `personal`；每个 session 固定请求的 wire scope。个人资料权限校验兼容两种返回拼写，原始 granted_scopes 不变，未知仍为未知。错误回调按白名单区分 scope 无效、请求无效和主动拒绝；不回显原始错误描述，浏览器显示安全错误码和指导。官方发现响应及差异见 [Oura 资料](../oura-api/README.md)。
