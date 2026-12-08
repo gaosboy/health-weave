@@ -1,6 +1,6 @@
 # 运行能力与公共操作
 
-版本：`health-weave 0.1.2`，Language 扩展契约 `1`，SQLite schema `1`。
+版本：`health-weave 0.1.3`，Language 扩展契约 `1`，SQLite schema `1`。
 
 本文描述已实现能力；目标设计见[架构](architecture.md)和[统一模型](health-model.md)。健康同步使用合成来源；Oura 可通过显式交互命令授权绑定，WHOOP 未实现。
 
@@ -143,3 +143,5 @@ Engine 通过可选 AuthorizationAdapter 能力调用 Link，经 `ops.authorizat
 交互参考 OuraApp：复用加密应用凭据、三步提示、TTY 颜色与 NO_COLOR、每两秒回调等待进度。后台 HTTP 线程不执行平台调用或保存，完全相同的回调可显示已确认结果；不重复消费 code。关闭期间 Ctrl-C 仍释放监听。尚未绑定的应用可修正 Secret，已被保存授权引用的共享 Secret 仍不支持轮换。
 
 0.1.2 进一步按官方 OIDC discovery 修正 scope：modern 请求 `extapi:personal`，legacy 请求 `personal`；每个 session 固定请求的 wire scope。个人资料权限校验兼容两种返回拼写，原始 granted_scopes 不变，未知仍为未知。错误回调按白名单区分 scope 无效、请求无效和主动拒绝；不回显原始错误描述，浏览器显示安全错误码和指导。官方发现响应及差异见 [Oura 资料](../oura-api/README.md)。
+
+0.1.3 增加 Secret 掩码确认（首尾各四字符，短值全隐藏）与 `r` 重新输入；首尾空白规范化，内部空白和控制字符拒绝，确认后才保存。HTTP 失败按 Token/身份阶段区分，并只解析白名单 OAuth error，不回显响应体、描述或请求 URL。`ops.authorization.application_secret_matches` 只返回一致性布尔值；`ops.authorization.diagnose_application` / `oura diagnose-application --client-id CLIENT_ID` 必须显式获用户授权，以合成无效 code 发出两次认证探测，不保存令牌。正常绑定仍使用表单认证，不对同一 code 切换认证方式重试。

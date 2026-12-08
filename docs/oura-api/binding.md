@@ -15,7 +15,7 @@ health-weave --actor ORIGINAL_ACTOR_ID oura recover --account OWNER_ID
 health-weave oura guide
 ```
 
-`bind` 要求交互 stdin，供用户在自己的终端输入隐藏的 Secret；不要用智能体工具代填或把 Secret 放在参数、管道、聊天里。提示写入 stderr，最终结果或安全错误以 JSON 写入 stdout。没有后台守护进程。`--runtime-dir`、`--output-dir`、`--actor` 为全局选项，放在 `oura` 之前。
+`bind` 要求交互 stdin，供用户在自己的终端输入隐藏的 Secret，随后以首尾各四字符、中间星号的方式确认；短于九字符全隐藏，可输入 r 重填，确认后才保存；不要用智能体工具代填或把 Secret 放在参数、管道、聊天里。提示写入 stderr，最终结果或安全错误以 JSON 写入 stdout。没有后台守护进程。`--runtime-dir`、`--output-dir`、`--actor` 为全局选项，放在 `oura` 之前。
 
 首次绑定在空运行目录通过公共操作创建 `Primary user` Account 并持久化默认选择。旧目录已有账户时，让用户明确选择主用户，不猜测第一行或最后登录身份。调用者与 Owner 分别确定，Oura 命令省略 actor 时使用持久化默认值，其他入口仍显式选择调用者；`self` 始终表示调用者。`bootstrap()` 不创建账户。
 
@@ -77,3 +77,11 @@ modern 授权入口为 `https://moi.ouraring.com/oauth/v2/ext/oauth-authorize`�
 兼容迁移在检查 schema 版本之后以 SQLite 显式事务添加 authorization_server 列；旧 session/binding 固定为 legacy，旧应用配置默认 modern，账户、连接和密文保留。未知 schema 版本不执行迁移。交互借鉴 OuraApp 的分步、颜色、凭据复用和退出倒计时；保留 Health Weave 的独立 Account Owner、最小 personal 权限和失败恢复机制。
 
 0.1.2 按 [官方发现快照](oauth-discovery.json) 修正 modern scope 名称。只有 access_denied 算用户拒绝；invalid_scope 返回 OAUTH_SCOPE_INVALID，不交换 Token。用户先前失败的授权需重新开始，不能用 OAuth recover 修复尚未颁发的令牌。不会省略 scope 来申请所有权限。
+
+## 0.1.3 凭据确认与诊断
+
+Secret 确认提示属于显示掩码，存储仍为 Fernet 加密。首尾各显示四字符，中间固定八个星号；八字符以内不显示任何明文。用户输入先去掉首尾空白，内部空白或不可打印控制字符拒绝。复用应用时也可输入 r 重新填写；已绑定或有已保存 grant 的共享 Secret 仍受轮换限制。被重新输入替代的值不写入应用配置。
+
+HTTP Token 401 与身份查询 401 分别标为 OAUTH_TOKEN_UNAUTHORIZED 和 OAUTH_IDENTITY_UNAUTHORIZED；平台安全 error 字段 invalid_client / invalid_grant 在 Token 阶段分别标为 OAUTH_TOKEN_CLIENT_INVALID / OAUTH_TOKEN_GRANT_INVALID。消息和网页只使用白名单及固定提示，原始响应描述、URL、授权码和令牌均不回显。
+
+公共操作 `application_secret_matches` 进行内存比对，只返回布尔值；不会返回本地 Secret。显式授权的 `diagnose_application` 用已保存应用凭据，分别发出一次表单认证、一次 HTTP Basic 认证请求，均使用独立的合成无效 code；只返回方法、HTTP 状态及安全错误码，永不保存返回 Token 或查询健康内容。HTTP Basic 按 OAuth 规则先 form-encode Client ID/Secret，再 Base64 编码至 Authorization header，且不重复放入请求体。正常绑定未改变认证方式，也不重试一次性 code。
