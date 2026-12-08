@@ -102,7 +102,7 @@ tests/               # 合成数据回归测试
 
 - [设计索引](docs/design/README.md)、[架构](docs/design/architecture.md)、[健康模型](docs/design/health-model.md)和[名词表](docs/glossary.md)。
 - [运行示例与限制](docs/design/runtime.md)区分已实现行为与目标设计。
-- [工程规范](AGENTS-zh.md)。
+- [工程入口](AGENTS-zh.md)、[任务指南](docs/agent-guides/README.md)及[文档索引](docs/README.md)。
 - [Oura 规范说明](docs/oura-api/README.md)与 [WHOOP 规范说明](docs/whoop-api/README.md)。
 
 测试使用合成数据和临时目录。真实平台授权及同步需单独取得用户授权，并进行对应平台验证。

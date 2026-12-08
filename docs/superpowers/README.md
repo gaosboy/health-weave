@@ -1,0 +1,10 @@
+# Historical specifications and plans
+
+Dated documents preserve the rationale and proposed execution of earlier work. They may describe planned or superseded behavior; use [runtime capabilities](../design/runtime.md) and code for current support.
+
+| Directory | Documents |
+| --- | --- |
+| `specs/` | [Oura binding design, 2026-12-07](specs/2026-12-07-oura-binding-design.md) |
+| `plans/` | [Oura binding implementation plan, 2026-12-07](plans/2026-12-07-oura-binding.md) |
+
+Keep historical records distinct from current [task guides](../agent-guides/README.md) and [platform references](../README.md). Adding a historical plan does not make its capabilities available.

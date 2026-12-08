@@ -1,80 +1,47 @@
-# Repository Guidelines
+# Repository guide
 
 [中文](AGENTS-zh.md)
 
-## Purpose and current capabilities
+## Project and current scope
 
-Health Weave is a local, multi-source health system for agents and families. Each `Account` can own connections and unified health data and initiate operations. The runnable pipeline in `core/` uses synthetic sources for encrypted archives, Observation integration, queries, analysis, and HTML reports. Oura OAuth binding is implemented; Oura health synchronization and WHOOP integration are not implemented.
+Health Weave is a local, multi-source health system for agents and families. The runnable pipeline uses synthetic sources for encrypted archives, Observation integration, queries, analysis, and HTML reports. Oura OAuth binding is implemented; Oura health synchronization and WHOOP integration are not implemented. Target designs do not imply implemented capabilities; consult [runtime capabilities](docs/design/runtime.md) when assessing support.
 
-Read the [architecture](docs/design/architecture.md), [health model](docs/design/health-model.md), [runtime capabilities](docs/design/runtime.md), and [glossary](docs/glossary.md). Target designs do not imply implemented capabilities. Update the glossary when renaming layers, extension components, or core entities.
+`Account` is the only system account model. `account_id` identifies the data owner; `actor_account_id` identifies the caller. Family members may maintain each other's data. `self` always means the caller; selecting another owner does not switch identity. All processing stays scoped to the target owner.
 
-`Account` is the only system account model. `account_id` identifies the data owner; `actor_account_id` identifies the caller. Both refer to the same account type. Family members may maintain each other's data. `self` always means the caller; selecting another owner does not switch identity.
+## Rules for every task
 
-## Implementation boundaries
+- Check Git status and existing diffs before starting; preserve unrelated changes.
+- Applications access health data through ToolChain public operations. Only Link manages platform credentials and raw protocols. Archive raw health responses reliably before mapping and committing live data.
+- Never put real health content, tokens, keys, databases, private reports, or runtime configuration in Git, ordinary logs, fixtures, or release packages. Tests use synthetic data, platform doubles, and temporary directories. Real authorization and synchronization require separate user authorization.
+- Keep runtime state outside source and packages. Default: `~/.health-weave/record/`; synthetic demos may use ignored `.runtime/`. Use system keyring normally; demo keys are only for synthetic sources.
+- Use Python 3.11+ on macOS/Linux and one project `.venv/` for development, tests, and execution. The distribution, CLI, runtime base directory, and keyring service use `health-weave`; the Python package is `core`.
+- Validate each complete logical change, review its diff and staged content, and commit it locally unless the user explicitly requests no commits. Stage only related files. Check final Git status and report commit IDs, verification, and remaining changes. Explain blocked commits and preserve the work. Local commits do not authorize pushing or publishing.
 
-- `core/language/`: executable Python models, interfaces, units, and validation. Configuration holds ordinary parameters, not a custom rule language.
-- `core/engine/`: accounts, connections, sync, integration, queries, transactions, and recovery. Calls injected Link/Merge components; does not manage global plugins or run analyzers. Keep `service.py` and `sync.py` until implementation needs justify splitting them.
-- `core/adapters/`: source and merge adapters. Each source owns its platform accounts, credentials, and raw protocol; adapters assemble their own extensions.
-- `core/toolchain/`: public operations. Application health reads and writes enter Engine through this layer.
-- `core/applications/`: CLI, API, Skill, analyzers, and reports. Applications assemble and execute analysis components.
-- `core/infrastructure/`: shared technical I/O, encryption, and key stores. Do not create placeholder subsystems.
-- `resources/`: project-wide static resources, including templates, offline guides, styles, and images. Keep shared assets at this repository root, rather than under an application. Package required consumer assets as `core.resources`; generated files belong in runtime output. Never store credentials, runtime configuration, databases, or private data here.
+## Repository map
 
-Each side assembles extensions explicitly in its `plugins.py`. Components declare `contract_version="1"` and a component version; assembly validates interfaces. `bootstrap()` only assembles dependencies. Engine does not discover, install, or load plugins.
+| Top-level directory | Purpose / directory guide |
+| --- | --- |
+| `core/` | Python implementation: Language contracts, Engine, adapters, ToolChain, applications, infrastructure, and dependency assembly. Layer boundaries are in the architecture task guide below. |
+| [docs/](docs/README.md) | Design, runtime behavior, glossary, platform references, and task guides. |
+| `ops/` | Operational tooling; currently [consumer Skill packaging](ops/skills/README.md). |
+| [resources/](resources/README.md) | Shared static consumer resources, packaged as `core.resources`. |
+| [tests/](tests/README.md) | Synthetic regression suites and local test-state maintenance tools. |
 
-Use `health-weave` for the distribution, CLI, default runtime root, and keyring service; the Python package is `core`. Keep one project virtual environment, `.venv/`, for development, testing, and execution. Disposable packaging checks must not leave extra environments or build products in the project.
+Directories that need navigation describe their files and functions in their own `README.md`. Code-only directories such as `core/`, generated output such as `dist/`, and simple asset folders do not need README files. Do not create them mechanically.
 
-`ops/` holds operational and CI/CD tooling. `ops/skills/` packages the consumer Agent Skill from `SKILL.md.template` and its installation helper. Generate versioned artifacts from the application version in `pyproject.toml`; update the template when user-facing capabilities change. Bundle only the application wheel and consumer resources, never repository configuration or runtime data.
+## Read details when the task needs them
 
-## Source and runtime files
+Start with this entry, choose the relevant guide below, then follow its focused references. Read one language version; do not preload every guide or every design document. For tasks spanning boundaries, read the relevant combination. The [guide directory index](docs/agent-guides/README.md) lists both languages.
 
-Version source, tests, platform specifications, and development resources. Keep runtime state separate: default `~/.health-weave/record/`, overridden by `--runtime-dir`. Relative `--output-dir` paths resolve under that root. `data/` holds databases and archives; `output/` holds reports and other products. Local synthetic demos may use ignored `.runtime/`.
+| Task | Detailed guide |
+| --- | --- |
+| Change layers, models, account semantics, or extension contracts | [Architecture and contracts](docs/agent-guides/architecture.md) |
+| Implement or change Link/Merge, OAuth, mapping, sync, or platform specifications | [Source integration](docs/agent-guides/source-integration.md) |
+| Change CLI/API/Skill operations, analyzers, reports, or consumer assets | [Applications and reports](docs/agent-guides/applications.md) |
+| Change storage, paths, encryption, recovery, purge, or local maintenance | [Runtime data and security](docs/agent-guides/runtime-data.md) |
+| Select and run checks, validate installation, demo, or documentation | [Verification](docs/agent-guides/verification.md) |
+| Package/release, review a change, or maintain repository documentation | [Delivery and documentation](docs/agent-guides/delivery.md) |
 
-Templates are bundled resources; generated results belong in output. Runtime directories must not enter source or distribution packages. Editable installation generates `health_weave.egg-info/`; keep required installation metadata locally and ignore it in Git. Remove obsolete build artifacts rather than versioning them.
+## Documentation conventions
 
-Maintain `README.md` and `AGENTS.md` in English, with matching `README-zh.md` and `AGENTS-zh.md` Chinese versions. Keep descriptions focused on the current design and actual capabilities.
-
-## Platform references
-
-- Oura: [local specification](docs/oura-api/openapi.json), [snapshot notes](docs/oura-api/README.md), [official documentation](https://cloud.ouraring.com/v2/docs).
-- WHOOP: [local specification](docs/whoop-api/openapi.json), [snapshot notes](docs/whoop-api/README.md), [official documentation](https://developer.whoop.com/api/).
-
-Before implementing a Link, read the local specification and check the official documentation. Record snapshot, API, and mapping versions and differences. WHOOP includes partner-only endpoints; their presence does not imply access through ordinary user OAuth.
-
-Preserve original specifications. When changing them, validate JSON, references, and available OpenAPI semantics without unrelated whole-file formatting. JSON syntax checks are not full OpenAPI validation; WHOOP's known omissions are documented in its snapshot notes.
-
-## Data and engineering constraints
-
-Reliably archive raw health responses before mapping candidates and committing integrated live data. Scope all processing to the target owner. Preserve field provenance, unit conversions, and selection reasons. Account for pagination, updates, deletion, duplicates, partial failures, retries, and recovery. Distinguish insufficient authorization, no data, unscored values, and missing fields.
-
-Only Link manages platform credentials and raw protocols. Applications must not directly access adapters, credentials, archives, or the health database. Explicit diagnostics use public operations. Real health content, tokens, keys, local databases, private reports, and runtime configuration must not enter Git, ordinary logs, fixtures, or release packages. Tests use synthetic data, platform doubles, and temporary directories. Real authorization and sync require separate user authorization.
-
-Before release, the landing page, privacy policy, and terms must match actual authorization, storage, sharing, and deletion behavior and platform requirements. Placeholders are not final policies.
-
-## Verification
-
-Python 3.11+; file locking currently supports macOS/Linux. From the repository root:
-
-```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install -e .
-.venv/bin/python -m unittest discover -s tests
-.venv/bin/python -m pip check
-.venv/bin/health-weave --runtime-dir "$PWD/.runtime/demo" demo
-.venv/bin/python -m json.tool docs/oura-api/openapi.json > /dev/null
-.venv/bin/python -m json.tool docs/whoop-api/openapi.json > /dev/null
-```
-
-Tests cover account scope, encryption and missing keys, mapping failures, transaction rollback, recovery, idempotency, source revisions/deletion, source selection, component replacement, fixed analysis snapshots, output publication, and CLI behavior. Check installation, demo reports, and local documentation links for delivery.
-
-The default key store is the system keyring. Only synthetic demos may explicitly use `demo_keys=True` or `--demo-keys`; `demo` enables file keys automatically. Never use demo keys with real sources. Framework tests do not validate real OAuth, platform pagination, token rotation, or complete deletion.
-
-## Commits and review
-
-Check `git status` and existing diffs before starting. Preserve unrelated changes. Unless the user explicitly requests no commits, validate and locally commit each independently complete logical change, including documentation and configuration, before ending the task. Commit completed units promptly; do not accumulate unrelated stages. Routine local commits need no additional approval.
-
-Review diffs and staged content before committing; stage only task-related files or hunks. Never commit real health data, credentials, keys, databases, or private generated reports. Only confirmed nonsensitive configuration templates may be versioned.
-
-Check Git status before finishing. Report commit IDs, verification results, and any relevant uncommitted changes. If committing is blocked, explain why and preserve the work. Local commits do not imply authorization to push or publish.
-
-Use short imperative commit messages, such as `Add Oura sync client`. Pull requests explain purpose, affected data/interfaces, validation, and related issues. Include screenshots for UI changes and compatibility/migration implications for model or sync changes.
+Root `README.md` and `AGENTS.md` are English with matching `README-zh.md` and `AGENTS-zh.md`. Task guides in `docs/agent-guides/` also have matching English and `-zh.md` Chinese files. All subdirectory README files are English only. Update both versions together; keep the entry concise and detailed rules in the appropriate guide. Update the [glossary](docs/glossary.md) when renaming layers, extension components, or core entities.
