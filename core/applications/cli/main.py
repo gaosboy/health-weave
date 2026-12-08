@@ -47,6 +47,7 @@ def parser():
     binding.add_argument('--account', help='Owner Account ID or self; otherwise choose interactively')
     binding.add_argument('--port', type=int, default=8765)
     binding.add_argument('--timeout', type=int, default=600)
+    binding.add_argument('--oauth-server', choices=('modern', 'legacy'), help='Oura authorization server; defaults to modern for a new application')
     for name in ('status', 'recover'):
         oura.add_parser(name).add_argument('--account', default='self')
     oura.add_parser('guide')
@@ -85,7 +86,7 @@ def main(argv=None):
             if args.oura_command == 'guide':
                 result = guide(runtime.paths.output)
             elif args.oura_command == 'bind':
-                result = bind(runtime, actor=args.actor, account_id=args.account, port=args.port, timeout=args.timeout)
+                result = bind(runtime, actor=args.actor, account_id=args.account, port=args.port, timeout=args.timeout, authorization_server=args.oauth_server)
             else:
                 ops = select_ops(runtime, args.actor, read=read_line, write=write_line, interactive=False)
                 operation = ops.authorization.status if args.oura_command == 'status' else ops.authorization.recover

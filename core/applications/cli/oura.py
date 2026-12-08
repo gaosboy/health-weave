@@ -1,5 +1,6 @@
 """Interactive user-controlled binding; all provider access uses public operations."""
 import getpass
+import os
 from importlib.resources import files
 import sys
 import time
@@ -19,6 +20,15 @@ def guide(output_dir, *, open_browser=webbrowser.open):
     except Exception:
         opened = False
     return {'path': str(path), 'opened': opened}
+
+
+def styled(message, role, *, stream=None):
+    stream = sys.stderr if stream is None else stream
+    if not stream.isatty() or 'NO_COLOR' in os.environ or os.environ.get('TERM') == 'dumb':
+        return message
+    styles = {'heading': '1;36', 'link': '4;36', 'success': '1;32',
+              'warning': '1;33', 'error': '1;31', 'muted': '2'}
+    return f'\033[{styles[role]}m{message}\033[0m'
 
 
 def write_line(value):
@@ -66,7 +76,7 @@ def select_ops(runtime, actor, *, read, write, interactive):
     return ops
 
 
-def bind(runtime, *, actor=None, account_id=None, port=8765, timeout=600,
+def bind(runtime, *, actor=None, account_id=None, port=8765, timeout=600, authorization_server=None,
          read=read_line, secret=read_secret, write=write_line,
          open_browser=webbrowser.open, pause=time.sleep):
     if not 1 <= port <= 65535 or not 1 <= timeout <= 600:
@@ -85,27 +95,55 @@ def bind(runtime, *, actor=None, account_id=None, port=8765, timeout=600,
     existing = ops.authorization.status('oura', account_id=owner.account_id)
     if existing:
         write(f"已有 Oura 绑定 {existing[0]['oura_user_id']}，本次只能为相同账号重新授权。")
+    def display(message, role='muted'):
+        write(styled(message, role))
+
+    display('\n[1/3] 准备 Oura 应用凭据', 'heading')
+    display('Oura 开发者平台：https://developer.ouraring.com/applications', 'link')
     redirect_uri = f'http://localhost:{port}/oura/callback'
-    write(f'在 Oura 应用中登记完全一致的 Redirect URI：{redirect_uri}')
-    if read('是否已有注册的 Oura 应用？[y/N]：').strip().lower() not in ('y', 'yes', '是'):
-        result = guide(runtime.paths.output, open_browser=open_browser)
-        write(f"注册指引：{result['path']}")
-        read('请按指引创建应用，完成后回车继续（Ctrl-C 取消）：')
-    client_id = read('粘贴 Client ID（App ID）：').strip()
-    client_secret = secret('粘贴 Client Secret（隐藏输入）：')
+    apps = ops.authorization.applications('oura')
+    selected = None
+    if apps:
+        display('已找到本机保存的应用，可复用加密凭据：', 'success')
+        for number, app in enumerate(apps, 1):
+            write(f"{number}. Client ID: {app['client_id']}；服务器：{app['authorization_server']}")
+        while True:
+            answer = read('回车复用第 1 个应用，或输入编号；输入 n 配置新应用：').strip()
+            if answer.lower() == 'n':
+                break
+            if answer == '':
+                selected = apps[0]
+                break
+            if answer.isdigit() and 1 <= int(answer) <= len(apps):
+                selected = apps[int(answer)-1]
+                break
+    if selected:
+        client_id, client_secret = selected['client_id'], None
+    else:
+        if read('是否已有注册的 Oura 应用？[y/N]：').strip().lower() not in ('y', 'yes', '是'):
+            result = guide(runtime.paths.output, open_browser=open_browser)
+            display(f"注册指引：{result['path']}", 'link')
+            read('请按指引创建应用，完成后回车继续（Ctrl-C 取消）：')
+        client_id = read('粘贴 Client ID（App ID）：').strip()
+        client_secret = secret('粘贴 Client Secret（隐藏输入）：')
+    mode = authorization_server or (selected['authorization_server'] if selected else 'modern')
+    display(f'授权服务器：{mode}（新平台使用 modern；旧应用可使用 --oauth-server legacy）', 'muted')
+    display(f'在 Oura 应用中登记完全一致的 Redirect URI：{redirect_uri}', 'warning')
     read(f'确认应用登记的回调是 {redirect_uri}，回车继续：')
     if read('将为上述 Account 请求 personal 权限以确认 Oura 用户 ID，是否继续？[y/N]：').strip().lower() not in ('y', 'yes', '是'):
         raise HealthError('OAUTH_CANCELLED', 'Authorization cancelled')
     session = ops.authorization.prepare('oura', account_id=owner.account_id, client_id=client_id,
-                                        client_secret=client_secret, redirect_uri=redirect_uri)
+                                        client_secret=client_secret, redirect_uri=redirect_uri,
+                                        authorization_server=mode)
     del client_secret
     state = parse_qs(urlsplit(session['authorization_url']).query)['state'][0]
     confirmed = False
     try:
-        with OAuthCallback(port=port, state=state, path='/oura/callback',
+        with OAuthCallback(port=port, state=state, path='/oura/callback', expected_issuer=session['expected_issuer'],
             complete=lambda **callback: ops.authorization.complete('oura', session['session_id'], account_id=owner.account_id, **callback)) as server:
-            write('请登录并授权；若浏览器没有自动打开，请手动访问以下 URL：')
-            write(session['authorization_url'])
+            display('\n[2/3] 在浏览器中授权 Oura 账号', 'heading')
+            display('请登录并授权；若浏览器没有自动打开，请手动访问以下 URL：', 'warning')
+            display(session['authorization_url'], 'link')
             for seconds in range(5, 0, -1):
                 write(f'{seconds} 秒后打开浏览器…')
                 pause(1)
@@ -115,9 +153,18 @@ def bind(runtime, *, actor=None, account_id=None, port=8765, timeout=600,
                 opened = False
             if not opened:
                 write('未能自动打开浏览器，请手动访问上方 URL。')
-            result = server.wait(timeout=timeout)
+            result = server.wait(timeout=timeout, report=lambda remaining: display(f'等待 Oura 授权回调，剩余 {remaining} 秒…'))
             confirmed = True
-        write('绑定成功：令牌已保存，本地连接已确认，临时回调服务已关闭。')
+            display('\n[3/3] 账号已保存', 'heading')
+            display(f'绑定成功：Account {result.account_id}；连接 {result.connection_id}', 'success')
+            display('浏览器页面将在 3 秒后尝试关闭，临时回调服务将在 5 秒后关闭。', 'success')
+            try:
+                for remaining in range(5, 0, -1):
+                    display(f'{remaining} 秒后关闭回调服务…')
+                    pause(1)
+            except KeyboardInterrupt:
+                display('正在关闭回调服务，已保存的绑定会保留。', 'muted')
+        display('临时回调服务已关闭。', 'success')
         return result
     finally:
         # Leaves saved-token/bound sessions intact for explicit recovery.
