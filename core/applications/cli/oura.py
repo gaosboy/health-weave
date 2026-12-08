@@ -22,6 +22,11 @@ def guide(output_dir, *, open_browser=webbrowser.open):
     return {'path': str(path), 'opened': opened}
 
 
+def mask_secret(value):
+    """Display only a confirmation hint, never a complete short credential."""
+    return value[:4] + '-********-' + value[-4:] if len(value) > 8 else '********'
+
+
 def styled(message, role, *, stream=None):
     stream = sys.stderr if stream is None else stream
     if not stream.isatty() or 'NO_COLOR' in os.environ or os.environ.get('TERM') == 'dumb':
@@ -98,6 +103,14 @@ def bind(runtime, *, actor=None, account_id=None, port=8765, timeout=600, author
     def display(message, role='muted'):
         write(styled(message, role))
 
+    def enter_secret():
+        while True:
+            value = secret('粘贴 Client Secret（隐藏输入）：').strip()
+            if value and all(ch.isprintable() and not ch.isspace() for ch in value):
+                display('Client Secret 确认：' + mask_secret(value), 'warning')
+                return value
+            display('Secret 不能为空或包含空白、控制字符，请重新粘贴。', 'warning')
+
     display('\n[1/3] 准备 Oura 应用凭据', 'heading')
     display('Oura 开发者平台：https://developer.ouraring.com/applications', 'link')
     redirect_uri = f'http://localhost:{port}/oura/callback'
@@ -125,11 +138,19 @@ def bind(runtime, *, actor=None, account_id=None, port=8765, timeout=600, author
             display(f"注册指引：{result['path']}", 'link')
             read('请按指引创建应用，完成后回车继续（Ctrl-C 取消）：')
         client_id = read('粘贴 Client ID（App ID）：').strip()
-        client_secret = secret('粘贴 Client Secret（隐藏输入）：')
+        client_secret = enter_secret()
     mode = authorization_server or (selected['authorization_server'] if selected else 'modern')
     display(f'授权服务器：{mode}（新平台使用 modern；旧应用可使用 --oauth-server legacy）', 'muted')
     display(f'在 Oura 应用中登记完全一致的 Redirect URI：{redirect_uri}', 'warning')
-    read(f'确认应用登记的回调是 {redirect_uri}，回车继续：')
+    while True:
+        confirmation = 'Secret 掩码和回调' if client_secret is not None else '回调'
+        answer = read(f'请核对 {confirmation} {redirect_uri}，回车确认；输入 r 重新输入 Secret：').strip().lower()
+        if answer == 'r':
+            client_secret = enter_secret()
+        elif not answer:
+            break
+        else:
+            display('请回车确认，或输入 r 重新输入 Secret。', 'warning')
     if read('将为上述 Account 请求 personal 权限以确认 Oura 用户 ID，是否继续？[y/N]：').strip().lower() not in ('y', 'yes', '是'):
         raise HealthError('OAUTH_CANCELLED', 'Authorization cancelled')
     session = ops.authorization.prepare('oura', account_id=owner.account_id, client_id=client_id,

@@ -168,3 +168,31 @@ class InteractionTests(unittest.TestCase):
         self.assertIn('权限',responses[0])
         self.assertNotIn('private-raw-text',responses[0])
         self.assertNotIn('绑定成功',responses[0])
+
+    def test_secret_hint_masks_middle_and_short_inputs_completely(self):
+        from core.applications.cli.oura import mask_secret
+        self.assertEqual(mask_secret('abcd-sensitive-middle-wxyz'),'abcd-********-wxyz')
+        for value in ('','a','12345678'):
+            self.assertEqual(mask_secret(value),'********')
+
+    def test_secret_can_be_reentered_and_only_confirmed_value_is_saved(self):
+        from core.applications.cli.oura import bind
+        from core.adapters.link.oura import OuraLink
+        with tempfile.TemporaryDirectory() as root:
+            runtime=bootstrap(root,key_store=Keys())
+            account=runtime.operations().accounts.initialize()
+            runtime.engine.links['oura']=OuraLink(runtime.paths,runtime.archive,request=Platform())
+            answers=iter(['y','synthetic-client','r','','y'])
+            candidates=iter(['abcd-wrong-value-wxyz','synthetic-secret'])
+            output=[]
+            with socket.socket() as probe:
+                probe.bind(('127.0.0.1',0));port=probe.getsockname()[1]
+            def stop(seconds):raise KeyboardInterrupt()
+            with self.assertRaises(KeyboardInterrupt):
+                bind(runtime,account_id='self',port=port,read=lambda prompt:next(answers),
+                    secret=lambda prompt:next(candidates),write=output.append,pause=stop)
+            ops=runtime.operations(account.account_id)
+            self.assertTrue(ops.authorization.application_secret_matches('oura',client_id='synthetic-client',client_secret='synthetic-secret'))
+            self.assertFalse(ops.authorization.application_secret_matches('oura',client_id='synthetic-client',client_secret='abcd-wrong-value-wxyz'))
+            self.assertTrue(any('abcd-********-wxyz' in line for line in output))
+            self.assertFalse(any('wrong-value' in line or 'synthetic-secret' in line for line in output))

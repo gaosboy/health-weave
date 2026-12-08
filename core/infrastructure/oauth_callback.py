@@ -95,6 +95,10 @@ class OAuthCallback:
                         'OAUTH_SCOPE_INVALID': '请求的权限无效。请确认应用允许个人资料访问权限，返回终端重新授权。',
                         'OAUTH_DENIED': '授权被拒绝。请返回终端重新开始，并在授权页确认允许访问。',
                         'OAUTH_REQUEST_INVALID': '授权请求无效。请核对应用 Client ID、回调地址和授权服务器。',
+                        'OAUTH_TOKEN_CLIENT_INVALID': '令牌交换时应用凭据被拒绝。请核对 Client ID 和 Secret，可返回终端输入 r 重新填写 Secret。',
+                        'OAUTH_TOKEN_UNAUTHORIZED': '令牌交换认证失败。请检查应用 Secret 与客户端认证方式。',
+                        'OAUTH_TOKEN_GRANT_INVALID': '授权码或 PKCE 校验失败。请重新开始绑定，不要刷新或重用旧回调。',
+                        'OAUTH_IDENTITY_UNAUTHORIZED': '令牌已保存，但用户身份查询拒绝了此令牌。请返回终端查看详情。',
                     }
                     if receiver.error:
                         text = receiver.error.code + '：' + guidance.get(receiver.error.code, '请返回终端查看错误和恢复方法。')
