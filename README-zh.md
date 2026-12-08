@@ -107,6 +107,24 @@ tests/               # 合成数据回归测试
 
 测试使用合成数据和临时目录。真实平台授权及同步需单独取得用户授权，并进行对应平台验证。
 
+## 重置本地测试环境
+
+开发辅助脚本 [tests/reset_runtime.py](tests/reset_runtime.py) 通过参数显式选择清理项，默认仅预览：
+
+```sh
+.venv/bin/python tests/reset_runtime.py --oura-auth
+.venv/bin/python tests/reset_runtime.py --oura-auth --apply
+.venv/bin/python tests/reset_runtime.py --oura-auth --outputs --apply
+.venv/bin/python tests/reset_runtime.py --runtime-dir "$PWD/.runtime/demo" --all
+.venv/bin/python tests/reset_runtime.py --runtime-dir "$PWD/.runtime/demo" --all --apply
+```
+
+省略 `--runtime-dir` 时使用 `~/.health-weave/record/`。执行前停止运行中的客户端和 OAuth 回调进程。`--oura-auth` 清理 Oura 应用凭据、会话、令牌、绑定和核心连接，保留 Account、默认账户选择、其他来源和报告。Oura 连接存在健康处理依赖时会拒绝清理，可用 `--all` 完整重置测试环境。`--outputs` 清理运行目录内登记的生成产物目录，包括默认 `output/`。这两项可组合；`--all` 必须单独使用。
+
+`--all` 清理运行数据、已登记的内部输出目录和 `apps/`，包括所有 Account；保留 writer.lock 文件，避免并发进程使用不同锁文件，下一次初始化时没有账户。无关的根目录文件、外部输出目录、系统 keyring 密钥和平台授权不变。预览会列出保留的外部输出位置；索引损坏时给出提示，无法识别的位置不清理。源码、虚拟环境、家目录等危险根路径会被拒绝，不沿符号链接删除其他目录。文件清理中途失败时，排除原因后可重复执行。此脚本是仓库测试工具，不是消费 Skill 命令，也不撤销远端平台授权。
+
+后续增加清理参数时，在 `TARGETS` 中添加带预览与执行函数的 `CleanupTarget`，并在 [tests/test_reset_runtime.py](tests/test_reset_runtime.py) 验证受影响和必须保留的状态。脚本不进入应用 wheel 或消费 Skill 安装包。
+
 ## Agent Skill 打包
 
 使用项目环境构建消费数据的 Skill：
