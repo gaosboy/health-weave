@@ -24,7 +24,7 @@
   <p>Have your Oura account ready. In a <strong>terminal you control</strong>, run:</p>
   <pre><code>health-weave oura bind</code></pre>
   <p>On first use, the wizard creates a default primary-user Account, or lets you choose the primary user from existing accounts. Then select the Account that will own this connection. Each Account connects to one Oura account; multiple family members can keep their connections at the same time.</p>
-  <div class="note">Already registered an Oura application? Answer yes in the terminal and skip to step 02. Family members can authorize the same application separately.</div>
+  <div class="note">Already registered an Oura application? Enter <code>y</code> in the terminal and skip to step 02. Family members can authorize the same application separately.</div>
 </section>
 <section id="register">
   <h2><small>01 / APPLICATION</small>Register an Oura application</h2>
@@ -34,7 +34,7 @@
     <tr><td>Display Name</td><td>Choose a recognizable name, such as Health Weave Local.</td></tr>
     <tr><td>Description / Website / Contact Email</td><td>Provide your actual project purpose, website, and contact email. For example: local personal and family health management. Use accurate information as required by the form.</td></tr>
     <tr><td>Redirect URI</td><td><code>http://localhost:8765/oura/callback</code><br>Use the exact address printed by the terminal. Hostname, port, path, and trailing slash must match.</td></tr>
-    <tr><td>Permissions / Scopes</td><td>Enable Personal Info access to identify the Oura user. This release's account connection does not need other health data permissions.</td></tr>
+    <tr><td>Permissions / Scopes</td><td>Enable Personal Info access to identify the Oura user, and configure the health data read permissions your application will need for future sync. Granted permissions depend on the actual request and Oura consent result.</td></tr>
     <tr><td>Privacy Policy / Terms of Service and other required fields</td><td>Describe your actual usage. Any required policy or terms must match real behavior; this guide is not a published policy.</td></tr>
   </tbody></table>
   <p>If you choose a different port with <code>--port</code>, register the address shown in the terminal. Keep <code>http</code> and <code>localhost</code> as printed. If the platform rejects a local HTTP callback, retain the error for troubleshooting rather than registering a remote address that cannot reach your program.</p>
@@ -52,8 +52,9 @@
 <section id="authorize">
   <h2><small>03 / CONSENT</small>Sign in as the data owner</h2>
   <p>The program starts a temporary local callback server, prints the authorization URL, and opens your browser after a <strong>five-second countdown</strong>. If it does not open automatically, visit the URL shown in the terminal. The terminal displays the remaining callback wait time, up to ten minutes by default.</p>
-  <p>Check that the signed-in Oura user belongs to the selected Account, then grant personal information access to confirm a stable user ID. The modern server uses <code>extapi:personal</code>; the legacy server uses <code>personal</code>. This release does not request sleep, activity, or heart rate permissions.</p>
-  <figure data-screenshot="consent"><a href="imgs/img-4.png" target="_blank" rel="noopener" aria-label="Open screenshot 4 at full size"><img src="imgs/img-4.png" width="2370" height="2710" alt="Consent page for a different example application, Data4Oura, showing Allow all and several permissions" loading="lazy"></a><figcaption>04 · This example from another application shows broader permissions. Health Weave currently requests personal information only. You do not need to select Allow all or grant every health permission shown here.</figcaption></figure>
+  <p>Check that the signed-in Oura user belongs to the selected Account. Turn on <strong>Allow all</strong> to grant every permission listed on this consent page, then confirm. This avoids leaving out a requested permission and prepares for future data synchronization.</p>
+  <figure data-screenshot="consent"><a href="imgs/img-4.png" target="_blank" rel="noopener" aria-label="Open screenshot 4 at full size"><img src="imgs/img-4.png" width="2370" height="2710" alt="Consent page for a different example application, Data4Oura, showing Allow all and several permissions" loading="lazy"></a><figcaption>04 · Turn on Allow all as shown to grant every listed permission. The screenshot uses the example application Data4Oura; your actual application name and permission list may differ.</figcaption></figure>
+  <div class="note">You register this application yourself and run it locally. This authorization does not make Health Weave share data with other users, but it does allow the application to access Oura data; protect your Secret and tokens. Allow all applies only to the current request. This release still requests personal information only (<code>extapi:personal</code> on modern, <code>personal</code> on legacy), and health data sync is not implemented. Future sync permissions must be requested by the application and authorized again. Allow all cannot expand the current request or guarantee future sync on its own.</div>
   <p>Oura redirects your browser to the local address with a one-time authorization code. The program exchanges that code using PKCE, checks the Oura user ID, saves the authorization, and connects it to the Account. Keep your terminal open until saving completes. Your browser and terminal should run on the same computer.</p>
 </section>
 <section id="complete">

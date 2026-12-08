@@ -92,7 +92,7 @@ class InteractionTests(unittest.TestCase):
                 thread.start();threads.append(thread)
                 return True
             def pause(seconds):
-                if any('秒后关闭回调服务' in line for line in output):
+                if any('Closing the callback server in' in line for line in output):
                     with urlopen(callback[0],timeout=1) as response:
                         self.assertEqual(response.status,200)
             result=bind(runtime,account_id='self',port=port,read=lambda prompt:next(answers),
@@ -103,8 +103,8 @@ class InteractionTests(unittest.TestCase):
             self.assertTrue(any('[1/3]' in line for line in output))
             self.assertTrue(any('[2/3]' in line for line in output))
             self.assertTrue(any('[3/3]' in line for line in output))
-            self.assertTrue(any('已找到本机保存的应用' in line for line in output))
-            self.assertEqual(sum('秒后关闭回调服务' in line for line in output),5)
+            self.assertTrue(any('Saved applications found' in line for line in output))
+            self.assertEqual(sum('Closing the callback server in' in line for line in output),5)
 
     def test_wrong_issuer_does_not_consume_valid_callback(self):
         from core.infrastructure.oauth_callback import OAuthCallback
