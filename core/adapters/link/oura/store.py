@@ -50,6 +50,9 @@ class OuraStore:
                 columns = {r['name'] for r in db.execute('PRAGMA table_info(' + table + ')')}
                 if 'authorization_server' not in columns:
                     db.execute('ALTER TABLE ' + table + " ADD COLUMN authorization_server TEXT NOT NULL DEFAULT '" + default + "'")
+            session_columns = {r['name'] for r in db.execute('PRAGMA table_info(sessions)')}
+            if 'requested_scopes' not in session_columns:
+                db.execute("ALTER TABLE sessions ADD COLUMN requested_scopes TEXT NOT NULL DEFAULT 'personal'")
 
     @contextmanager
     def connect(self):

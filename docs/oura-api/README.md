@@ -35,3 +35,13 @@
 授权库仍为 schema 1，增加兼容的 `authorization_server` 列。已有 session 和 binding 默认视为 legacy，避免将已发出的 code 送到新端点；已有应用配置默认以 modern 重试。密文、Account 归属和连接 ID 保持不变。可通过公共操作列出应用的 Client ID、回调和服务器并复用已加密 Secret，不向应用层返回 Secret。
 
 修复版应用与消费 Skill 版本为 `0.1.1`，以便从旧包正常升级。验证：80 项合成/临时目录测试通过（ResourceWarning 按错误处理），覆盖端点配对、issuer、旧库事务迁移、未绑定 Secret 修正、重复回调、空闲连接、取消和关闭中断；editable 安装、pip check、合成演示、wheel 脱离源码执行、指引打包与原始 JSON 语法检查通过。成功页使用合成回调在浏览器检查，确认显示正常、清除查询参数、提供关闭倒计时。无真实登录、Token 交换或健康数据采集。
+
+## 2026-12-08 新版 scope 与回调错误修正
+
+前一次未登录入口探测只验证了登录页可达性，没有验证登录后的 scope 接受性。用户提供的实际回调为 `error=invalid_scope`、描述为 `No valid scope was requested.`；之前程序把所有 OAuth 回调错误都报为用户拒绝，这一错误分类同时修正。
+
+随后直接读取 [Oura 官方 OpenID Connect 发现文档](https://moi.ouraring.com/oauth/v2/ext/oauth-anonymous/.well-known/openid-configuration)，完整原始公开响应保存在 [oauth-discovery.json](oauth-discovery.json)。快照日期 2026-12-08，SHA-256 `3745bbd517f11d9184c83489d610064ea2381c34ac718a08ee51ecf72f3ae530`。其中 scopes_supported 包含 `extapi:personal`，不包含裸 `personal`；Token 端点、issuer、S256 及 client_secret_post 也与当前 modern 配置一致。此响应不包含用户信息、凭据或 Token；原始 OpenAPI 1.43 未改动。
+
+modern 现在明确请求 `extapi:personal`，legacy 保留 `personal`，均只申请绑定所需个人资料权限，不省略 scope 或扩大到全部权限。Token 响应中两种个人资料 scope 拼写均可识别，原始 granted_scopes 保留不变；未返回 scope 时仍为未知。每个会话保存实际请求的 wire scope，历史会话兼容默认值为原来的 `personal`；重新授权更新绑定的 requested_scopes，保留连接与 Owner。
+
+只有 `access_denied` 报 OAUTH_DENIED；`invalid_scope` 报 OAUTH_SCOPE_INVALID，`invalid_request` 报 OAUTH_REQUEST_INVALID，其余按安全白名单处理。错误回调不交换 Token，状态记为 failed；终端和浏览器显示安全错误码及指导，不反射原始 error_description 或任意未知错误文本。

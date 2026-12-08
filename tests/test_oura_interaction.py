@@ -148,3 +148,23 @@ class InteractionTests(unittest.TestCase):
             server.close()
         self.assertEqual(server.server.fileno(),-1)
         self.assertFalse(server._thread.is_alive())
+
+    def test_scope_failure_page_exposes_safe_error_code_and_guidance(self):
+        from core.infrastructure.oauth_callback import OAuthCallback
+        def fail(**values):
+            raise HealthError('OAUTH_SCOPE_INVALID','Requested Oura scope is not enabled; enable personal access and retry')
+        responses=[]
+        with OAuthCallback(port=0,state='test',complete=fail) as server:
+            url=f'http://localhost:{server.port}/callback?state=test&error=invalid_scope&error_description=private-raw-text'
+            def browser():
+                try:urlopen(url,timeout=2)
+                except HTTPError as error:
+                    with error:responses.append(error.read().decode())
+            thread=threading.Thread(target=browser);thread.start()
+            with self.assertRaises(HealthError) as caught:server.wait(timeout=2)
+            thread.join(2)
+            self.assertEqual(caught.exception.code,'OAUTH_SCOPE_INVALID')
+        self.assertIn('OAUTH_SCOPE_INVALID',responses[0])
+        self.assertIn('权限',responses[0])
+        self.assertNotIn('private-raw-text',responses[0])
+        self.assertNotIn('绑定成功',responses[0])

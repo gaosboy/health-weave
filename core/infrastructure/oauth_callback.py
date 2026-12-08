@@ -91,7 +91,16 @@ class OAuthCallback:
                 # HTTP threads only receive/respond. wait() owns protocol and writes.
                 receiver._finished.wait()
                 if receiver.error or not receiver.done:
-                    self.reply(400, '绑定尚未完成。请返回终端查看错误和恢复方法。')
+                    guidance = {
+                        'OAUTH_SCOPE_INVALID': '请求的权限无效。请确认应用允许个人资料访问权限，返回终端重新授权。',
+                        'OAUTH_DENIED': '授权被拒绝。请返回终端重新开始，并在授权页确认允许访问。',
+                        'OAUTH_REQUEST_INVALID': '授权请求无效。请核对应用 Client ID、回调地址和授权服务器。',
+                    }
+                    if receiver.error:
+                        text = receiver.error.code + '：' + guidance.get(receiver.error.code, '请返回终端查看错误和恢复方法。')
+                    else:
+                        text = '绑定尚未完成。请返回终端查看错误和恢复方法。'
+                    self.reply(400, text)
                 else:
                     self.reply(200, '授权已安全保存，本地连接已确认。请返回终端查看账号；临时服务即将关闭。')
 

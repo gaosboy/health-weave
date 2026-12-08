@@ -103,7 +103,7 @@ class OuraTests(unittest.TestCase):
         ops = self.setup_ops()
         session = self.prepare(ops)
         query = parse_qs(urlsplit(session['authorization_url']).query)
-        self.assertEqual(query['scope'], ['personal'])
+        self.assertEqual(query['scope'], ['extapi:personal'])
         self.assertEqual(query['code_challenge_method'], ['S256'])
         with self.assertRaises(HealthError):
             ops.authorization.complete('oura', session['session_id'], state='wrong', code='synthetic-code')

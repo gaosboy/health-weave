@@ -7,7 +7,7 @@ import time
 import uuid
 from urllib.parse import urlencode, urlsplit
 from .store import OuraStore
-from .oauth import IDENTITY, request, server_profile
+from .oauth import IDENTITY, request, server_profile, callback_error
 from ....language.models import Connection, HealthError
 
 
@@ -73,12 +73,12 @@ class OuraLink:
             db.execute('INSERT INTO applications(client_id,secret,redirect_uri,updated_at,authorization_server) VALUES(?,?,?,?,?) ON CONFLICT(client_id) DO UPDATE SET secret=excluded.secret,redirect_uri=excluded.redirect_uri,updated_at=excluded.updated_at,authorization_server=excluded.authorization_server',
                        (client_id, store.encrypt(client_secret), redirect_uri, created, authorization_server))
             db.execute("UPDATE sessions SET status='expired',verifier=NULL WHERE status='waiting' AND expires_at<?", (created,))
-            db.execute('INSERT INTO sessions(session_id,actor_account_id,account_id,client_id,redirect_uri,state_hash,verifier,tokens,created_at,expires_at,status,connection_id,authorization_server) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            db.execute('INSERT INTO sessions(session_id,actor_account_id,account_id,client_id,redirect_uri,state_hash,verifier,tokens,created_at,expires_at,status,connection_id,authorization_server,requested_scopes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                        (session_id, actor, owner, client_id, redirect_uri, hashlib.sha256(state.encode()).hexdigest(),
-                        store.encrypt(verifier), None, created, created + 600, 'waiting', None, authorization_server))
+                        store.encrypt(verifier), None, created, created + 600, 'waiting', None, authorization_server, profile['personal_scope']))
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
         url = profile['authorize'] + '?' + urlencode(dict(response_type='code', client_id=client_id,
-            redirect_uri=redirect_uri, scope='personal', state=state, code_challenge=challenge, code_challenge_method='S256'))
+            redirect_uri=redirect_uri, scope=profile['personal_scope'], state=state, code_challenge=challenge, code_challenge_method='S256'))
         return {'session_id': session_id, 'authorization_url': url, 'redirect_uri': redirect_uri, 'expires_in': 600, 'account_id': owner, 'actor_account_id': actor, 'authorization_server': authorization_server, 'expected_issuer': profile['issuer']}
 
     def _session(self, db, actor, owner, session_id):
@@ -100,7 +100,8 @@ class OuraLink:
             if row['status'] != 'waiting' or row['expires_at'] < time.time():
                 raise HealthError('AUTHORIZATION_EXPIRED', 'Start a new authorization or use oura recover for saved tokens')
             if error:
-                db.execute("UPDATE sessions SET status='denied',verifier=NULL WHERE session_id=?", (session_id,))
+                db.execute("UPDATE sessions SET status=?,verifier=NULL WHERE session_id=?",
+                           ('denied' if error == 'access_denied' else 'failed', session_id))
             elif not isinstance(code, str) or not code:
                 raise HealthError('OAUTH_CODE_MISSING', 'Callback did not include an authorization code')
             else:
@@ -108,7 +109,7 @@ class OuraLink:
                 db.execute("UPDATE sessions SET status='exchanging' WHERE session_id=?", (session_id,))
             app = db.execute('SELECT * FROM applications WHERE client_id=?', (row['client_id'],)).fetchone()
         if error:
-            raise HealthError('OAUTH_DENIED', 'Oura authorization was denied; no binding created')
+            raise callback_error(error, profile)
         tokens = self.request(profile['token'], form=dict(grant_type='authorization_code', code=code,
             client_id=row['client_id'], client_secret=store.decrypt(app['secret']),
             redirect_uri=row['redirect_uri'], code_verifier=store.decrypt(row['verifier'])))
@@ -144,7 +145,7 @@ class OuraLink:
                 return None
         if tokens['received_at'] + tokens['expires_in'] <= time.time():
             raise HealthError('AUTHORIZATION_EXPIRED', 'Saved access token expired; authorize again')
-        if 'scope' in tokens and 'personal' not in tokens['scope'].split():
+        if 'scope' in tokens and not {'personal', 'extapi:personal'}.intersection(tokens['scope'].split()):
             raise HealthError('OAUTH_SCOPE_REQUIRED', 'Grant personal permission to identify the Oura user; authorize again')
         info = self.request(IDENTITY, token=tokens['access_token'])
         user = info.get('id')
@@ -160,8 +161,8 @@ class OuraLink:
                 conflict = False
                 connection_id = old[0]['connection_id'] if old else str(uuid.uuid4())
                 scopes = tokens.get('scope')
-                db.execute('INSERT INTO bindings(account_id,oura_user_id,connection_id,client_id,tokens,requested_scopes,granted_scopes,expires_at,authorized_at,status,authorization_server) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET client_id=excluded.client_id,tokens=excluded.tokens,granted_scopes=excluded.granted_scopes,expires_at=excluded.expires_at,authorized_at=excluded.authorized_at,status=excluded.status,authorization_server=excluded.authorization_server',
-                    (owner, user, connection_id, row['client_id'], store.encrypt(tokens), 'personal', scopes,
+                db.execute('INSERT INTO bindings(account_id,oura_user_id,connection_id,client_id,tokens,requested_scopes,granted_scopes,expires_at,authorized_at,status,authorization_server) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET client_id=excluded.client_id,tokens=excluded.tokens,requested_scopes=excluded.requested_scopes,granted_scopes=excluded.granted_scopes,expires_at=excluded.expires_at,authorized_at=excluded.authorized_at,status=excluded.status,authorization_server=excluded.authorization_server',
+                    (owner, user, connection_id, row['client_id'], store.encrypt(tokens), row['requested_scopes'], scopes,
                      tokens['received_at'] + tokens['expires_in'], tokens['received_at'], 'pending', row['authorization_server']))
                 db.execute("UPDATE sessions SET status='bound',connection_id=?,tokens=NULL WHERE session_id=?", (connection_id, session_id))
         if conflict:

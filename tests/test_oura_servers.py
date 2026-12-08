@@ -20,7 +20,7 @@ class OuraServerTests(unittest.TestCase):
         url = urlsplit(session['authorization_url'])
         self.assertEqual((url.scheme, url.netloc, url.path),
                          ('https', 'moi.ouraring.com', '/oauth/v2/ext/oauth-authorize'))
-        self.assertEqual(parse_qs(url.query)['scope'], ['personal'])
+        self.assertEqual(parse_qs(url.query)['scope'], ['extapi:personal'])
         self.finish(ops, session)
         self.assertEqual(self.platform.calls[0][0], 'https://moi.ouraring.com/oauth/v2/ext/oauth-token')
 
@@ -97,3 +97,65 @@ class OuraServerTests(unittest.TestCase):
                 redirect_uri='http://localhost:8765/oura/callback')
         self.assertEqual(caught.exception.code,'APPLICATION_SECRET_MISMATCH')
         self.assertEqual(len(ops.connections.list()),1)
+
+    def test_modern_prefixed_grant_binds_and_preserves_wire_scopes(self):
+        ops = self.setup_ops()
+        platform = self.platform
+        def modern(url, **values):
+            result = platform(url, **values)
+            if values.get('form'):
+                result['scope'] = 'extapi:personal'
+            return result
+        self.link.request = modern
+        session = self.prepare(ops)
+        self.finish(ops, session)
+        status = ops.authorization.status('oura')[0]
+        self.assertEqual(status['requested_scopes'], 'extapi:personal')
+        self.assertEqual(status['granted_scopes'], 'extapi:personal')
+
+    def test_legacy_scope_stays_unprefixed(self):
+        ops = self.setup_ops()
+        session = ops.authorization.prepare('oura',client_id='synthetic-client',client_secret='synthetic-secret',
+            redirect_uri='http://localhost:8765/oura/callback',authorization_server='legacy')
+        self.assertEqual(parse_qs(urlsplit(session['authorization_url']).query)['scope'],['personal'])
+        self.finish(ops,session)
+        self.assertEqual(ops.authorization.status('oura')[0]['requested_scopes'],'personal')
+
+    def test_scope_and_request_errors_are_not_reported_as_user_denial(self):
+        ops = self.setup_ops()
+        cases = [('invalid_scope','OAUTH_SCOPE_INVALID','failed'),
+                 ('invalid_request','OAUTH_REQUEST_INVALID','failed'),
+                 ('access_denied','OAUTH_DENIED','denied'),
+                 ('unrecognized-secret-value','OAUTH_CALLBACK_FAILED','failed')]
+        for upstream,expected,status in cases:
+            with self.subTest(error=expected):
+                session=self.prepare(ops)
+                state=parse_qs(urlsplit(session['authorization_url']).query)['state'][0]
+                with self.assertRaises(HealthError) as caught:
+                    ops.authorization.complete('oura',session['session_id'],state=state,error=upstream)
+                self.assertEqual(caught.exception.code,expected)
+                self.assertNotIn('unrecognized-secret-value',str(caught.exception))
+                with self.link._store().connect() as db:
+                    self.assertEqual(db.execute('SELECT status FROM sessions WHERE session_id=?',
+                                                (session['session_id'],)).fetchone()[0],status)
+        self.assertEqual(self.platform.calls,[])
+
+    def test_requested_scope_is_pinned_to_original_session(self):
+        ops=self.setup_ops()
+        session=self.prepare(ops)
+        # Record the actual request even if a later component release changes defaults.
+        store=self.link._store()
+        with store.connect() as db:
+            db.execute("UPDATE sessions SET requested_scopes='personal' WHERE session_id=?",(session['session_id'],))
+        self.finish(ops,session)
+        self.assertEqual(ops.authorization.status('oura')[0]['requested_scopes'],'personal')
+
+    def test_reauthorization_updates_requested_scope_and_preserves_connection(self):
+        ops=self.setup_ops()
+        first=ops.authorization.prepare('oura',client_id='synthetic-client',client_secret='synthetic-secret',
+            redirect_uri='http://localhost:8765/oura/callback',authorization_server='legacy')
+        original=self.finish(ops,first)
+        self.finish(ops,self.prepare(ops))
+        status=ops.authorization.status('oura')[0]
+        self.assertEqual(status['connection_id'],original.connection_id)
+        self.assertEqual(status['requested_scopes'],'extapi:personal')
