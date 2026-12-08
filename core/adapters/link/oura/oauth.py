@@ -3,6 +3,7 @@ import json
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, build_opener, HTTPRedirectHandler
+from .... import __version__
 from ....language.models import HealthError
 
 SERVERS = {
@@ -33,7 +34,7 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 def request(url, *, form=None, token=None):
-    headers = {'User-Agent': 'health-weave/0.1.0', 'Accept': 'application/json'}
+    headers = {'User-Agent': 'health-weave/' + __version__, 'Accept': 'application/json'}
     data = None
     if form is not None:
         data = urlencode(form).encode()
