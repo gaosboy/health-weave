@@ -82,6 +82,14 @@ class Engine:
             raise HealthError('AUTHORIZATION_UNSUPPORTED', 'Source does not support authorization')
         return link
 
+    def authorization_applications(self, context, source):
+        with writer_lock(self.paths), self.repository.connect() as db:
+            self.actor(db, context)
+            link = self._authorization_link(source)
+            if not callable(getattr(link, 'applications', None)):
+                raise HealthError('AUTHORIZATION_UNSUPPORTED', 'Source does not list saved applications')
+            return link.applications()
+
     def authorization_prepare(self, context, source, account_id='self', **application):
         with writer_lock(self.paths), self.repository.connect() as db:
             owner = self.owner(db, context, account_id)

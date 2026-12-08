@@ -23,3 +23,13 @@
 - 全部平台请求带 User-Agent。API 401、403、429、网络失败和无效响应分别返回安全错误，不回显响应载荷或凭据。
 - 仅使用 personal_info 的稳定 ID 完成控制面绑定，不保存邮箱、身高、体重等资料，不作为健康同步归档。只申请 personal 权限。
 - 本地 HTTP 回环回调的真实注册接受性、真实 OAuth、系统 keyring 联调尚待独立用户授权验证。测试仅用平台替身与临时密钥。
+
+## 2026-12-08 新平台授权服务器兼容修正
+
+排查仅使用本地保存的非敏感 Client ID 与回调地址发起未登录授权入口请求，不交换 Token、不访问健康数据。对本次新平台注册应用：旧 `cloud.ouraring.com/oauth/authorize` 无论是否传 `scope=personal` 均返回 `400 invalid_request`；`developer.ouraring.com/authorize` 又重定向到该旧入口；直接访问 `moi.ouraring.com/oauth/v2/ext/oauth-authorize` 返回到 Oura 登录页面的 `302`。回调 URI 已由用户核对一致，因此本次根因是应用与授权服务器不兼容。
+
+当前默认 `modern`：授权端点 `https://moi.ouraring.com/oauth/v2/ext/oauth-authorize`，Token 端点 `https://moi.ouraring.com/oauth/v2/ext/oauth-token`。`legacy` 保留快照中的 cloud/api 端点。两者分别固定到创建的 session，Token 交换不跨端点重试。回调携带 `iss` 时，必须匹配该会话服务器；modern issuer 为 `https://moi.ouraring.com/oauth/v2/ext/oauth-anonymous`。
+
+这些差异未被原始 OpenAPI 1.43 完整表达；原始快照保留不变。平台变更的交叉参考：[Home Assistant 新平台兼容报告](https://github.com/louispires/Oura-Home-Assistant-Integration/issues/71)、[HealthLog 授权服务器说明](https://docs.healthlog.dev/guides/connect-oura/)。本轮确认了登录页可达性，尚未实际登录、授权或交换真实 Token。
+
+授权库仍为 schema 1，增加兼容的 `authorization_server` 列。已有 session 和 binding 默认视为 legacy，避免将已发出的 code 送到新端点；已有应用配置默认以 modern 重试。密文、Account 归属和连接 ID 保持不变。可通过公共操作列出应用的 Client ID、回调和服务器并复用已加密 Secret，不向应用层返回 Secret。

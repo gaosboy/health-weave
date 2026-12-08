@@ -34,6 +34,8 @@ class ConnectionOperations:
 class AuthorizationOperations:
     engine: object
     context: object
+    def applications(self, source):
+        return self.engine.authorization_applications(self.context, source)
     def prepare(self, source, *, account_id='self', **application):
         return self.engine.authorization_prepare(self.context, source, account_id, **application)
     def complete(self, source, session_id, *, account_id='self', **callback):

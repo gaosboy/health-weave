@@ -5,8 +5,25 @@ from urllib.parse import urlencode
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from ....language.models import HealthError
 
-AUTHORIZE = 'https://cloud.ouraring.com/oauth/authorize'
-TOKEN = 'https://api.ouraring.com/oauth/token'
+SERVERS = {
+    'modern': {
+        'authorize': 'https://moi.ouraring.com/oauth/v2/ext/oauth-authorize',
+        'token': 'https://moi.ouraring.com/oauth/v2/ext/oauth-token',
+        'issuer': 'https://moi.ouraring.com/oauth/v2/ext/oauth-anonymous',
+    },
+    'legacy': {
+        'authorize': 'https://cloud.ouraring.com/oauth/authorize',
+        'token': 'https://api.ouraring.com/oauth/token',
+        'issuer': 'https://cloud.ouraring.com',
+    },
+}
+
+
+def server_profile(name):
+    if name not in SERVERS:
+        raise HealthError('OAUTH_SERVER_INVALID', 'Select modern or legacy Oura authorization server')
+    return SERVERS[name]
+
 IDENTITY = 'https://api.ouraring.com/v2/usercollection/personal_info'
 
 

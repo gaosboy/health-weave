@@ -59,7 +59,10 @@ class OAuthCallback:
                     self.reply(400, '回调参数或 state 无效。原授权仍在等待，请返回原授权页面。')
                     return
                 try:
-                    receiver.result = receiver.complete(state=state, code=code or None, error=error or None)
+                    callback = dict(state=state, code=code or None, error=error or None)
+                    if 'iss' in params:
+                        callback['issuer'] = params['iss'][0]
+                    receiver.result = receiver.complete(**callback)
                 except HealthError as exc:
                     receiver.error = exc
                 except Exception:

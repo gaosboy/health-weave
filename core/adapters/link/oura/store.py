@@ -40,6 +40,12 @@ class OuraStore:
         self.path.chmod(0o600)
         with self.connect() as db:
             db.executescript(SCHEMA)
+            # Additive schema-1 migration: issued sessions keep the original endpoint.
+            # Existing app credentials can be retried against the current portal.
+            for table, default in (('sessions', 'legacy'), ('bindings', 'legacy'), ('applications', 'modern')):
+                columns = {r['name'] for r in db.execute('PRAGMA table_info(' + table + ')')}
+                if 'authorization_server' not in columns:
+                    db.execute('ALTER TABLE ' + table + " ADD COLUMN authorization_server TEXT NOT NULL DEFAULT '" + default + "'")
             if db.execute('SELECT version FROM metadata').fetchone()[0] != 1:
                 raise HealthError('SCHEMA_INCOMPATIBLE', 'Unsupported Oura authorization schema')
 
