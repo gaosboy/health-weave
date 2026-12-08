@@ -58,15 +58,19 @@ class OuraLink:
         state, verifier, session_id = secrets.token_urlsafe(32), secrets.token_urlsafe(64), str(uuid.uuid4())
         created = time.time()
         with store.connect() as db:
-            # Do not mutate a shared application's secret until its new grant succeeds.
+            # A typo can be corrected only before any saved grant uses the app.
             existing = db.execute('SELECT secret FROM applications WHERE client_id=?', (client_id,)).fetchone()
             if client_secret is None and existing:
                 client_secret = store.decrypt(existing['secret'])
             if not isinstance(client_secret, str) or not client_secret.strip():
                 raise HealthError('INVALID_APPLICATION', 'Client Secret is required for a new application')
             if existing and store.decrypt(existing['secret']) != client_secret:
-                raise HealthError('APPLICATION_SECRET_MISMATCH', 'Stored application has a different secret; secret rotation is not supported yet')
-            db.execute('INSERT INTO applications(client_id,secret,redirect_uri,updated_at,authorization_server) VALUES(?,?,?,?,?) ON CONFLICT(client_id) DO UPDATE SET redirect_uri=excluded.redirect_uri,updated_at=excluded.updated_at,authorization_server=excluded.authorization_server',
+                used = db.execute('SELECT 1 FROM bindings WHERE client_id=?', (client_id,)).fetchone()
+                staged = db.execute("SELECT 1 FROM sessions WHERE client_id=? AND status IN ('tokens_received','bound')", (client_id,)).fetchone()
+                if used or staged:
+                    raise HealthError('APPLICATION_SECRET_MISMATCH', 'This application has saved grants; shared secret rotation is not supported')
+                db.execute("UPDATE sessions SET status='cancelled',verifier=NULL WHERE client_id=? AND status IN ('waiting','exchanging')", (client_id,))
+            db.execute('INSERT INTO applications(client_id,secret,redirect_uri,updated_at,authorization_server) VALUES(?,?,?,?,?) ON CONFLICT(client_id) DO UPDATE SET secret=excluded.secret,redirect_uri=excluded.redirect_uri,updated_at=excluded.updated_at,authorization_server=excluded.authorization_server',
                        (client_id, store.encrypt(client_secret), redirect_uri, created, authorization_server))
             db.execute("UPDATE sessions SET status='expired',verifier=NULL WHERE status='waiting' AND expires_at<?", (created,))
             db.execute('INSERT INTO sessions(session_id,actor_account_id,account_id,client_id,redirect_uri,state_hash,verifier,tokens,created_at,expires_at,status,connection_id,authorization_server) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
@@ -75,7 +79,7 @@ class OuraLink:
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
         url = profile['authorize'] + '?' + urlencode(dict(response_type='code', client_id=client_id,
             redirect_uri=redirect_uri, scope='personal', state=state, code_challenge=challenge, code_challenge_method='S256'))
-        return {'session_id': session_id, 'authorization_url': url, 'redirect_uri': redirect_uri, 'expires_in': 600, 'account_id': owner, 'actor_account_id': actor, 'authorization_server': authorization_server}
+        return {'session_id': session_id, 'authorization_url': url, 'redirect_uri': redirect_uri, 'expires_in': 600, 'account_id': owner, 'actor_account_id': actor, 'authorization_server': authorization_server, 'expected_issuer': profile['issuer']}
 
     def _session(self, db, actor, owner, session_id):
         row = db.execute('SELECT * FROM sessions WHERE session_id=? AND actor_account_id=? AND account_id=?',

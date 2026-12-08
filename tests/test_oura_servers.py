@@ -84,3 +84,16 @@ class OuraServerTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, 'SCHEMA_INCOMPATIBLE')
         with closing(sqlite3.connect(store.path)) as db:
             self.assertNotIn('authorization_server', {r[1] for r in db.execute('PRAGMA table_info(sessions)')})
+
+    def test_unused_mistyped_secret_can_be_corrected_but_bound_secret_cannot(self):
+        ops = self.setup_ops()
+        old = ops.authorization.prepare('oura',client_id='synthetic-client',client_secret='mistyped',
+            redirect_uri='http://localhost:8765/oura/callback')
+        ops.authorization.cancel('oura',old['session_id'])
+        session = self.prepare(ops)
+        self.finish(ops,session)
+        with self.assertRaises(HealthError) as caught:
+            ops.authorization.prepare('oura',client_id='synthetic-client',client_secret='replacement',
+                redirect_uri='http://localhost:8765/oura/callback')
+        self.assertEqual(caught.exception.code,'APPLICATION_SECRET_MISMATCH')
+        self.assertEqual(len(ops.connections.list()),1)
