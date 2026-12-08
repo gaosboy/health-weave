@@ -1,5 +1,6 @@
 """Synthetic regressions for the new-portal issuer and saved applications."""
 import sqlite3
+import json
 from contextlib import closing
 from urllib.parse import parse_qs, urlsplit
 from unittest.mock import patch
@@ -159,3 +160,35 @@ class OuraServerTests(unittest.TestCase):
         status=ops.authorization.status('oura')[0]
         self.assertEqual(status['connection_id'],original.connection_id)
         self.assertEqual(status['requested_scopes'],'extapi:personal')
+
+    def test_application_auth_diagnostic_uses_only_fake_codes_and_never_saves_tokens(self):
+        ops=self.setup_ops()
+        self.prepare(ops)
+        seen=[]
+        def diagnose(url, *, form=None, token=None, client_auth=None):
+            self.assertTrue(form['code'].startswith('health-weave-diagnostic-'))
+            self.assertEqual(form['client_secret'],'synthetic-secret')
+            self.assertIsNone(token)
+            seen.append(client_auth)
+            if client_auth=='client_secret_post':
+                error=HealthError('OAUTH_TOKEN_CLIENT_INVALID','Safe client error')
+                error.http_status=401
+                raise error
+            error=HealthError('OAUTH_TOKEN_GRANT_INVALID','Safe synthetic code error')
+            error.http_status=400
+            raise error
+        self.link.request=diagnose
+        before=ops.authorization.status('oura')
+        result=ops.authorization.diagnose_application('oura',client_id='synthetic-client')
+        self.assertEqual(seen,['client_secret_post','client_secret_basic'])
+        self.assertEqual(result['results'][1]['error_code'],'OAUTH_TOKEN_GRANT_INVALID')
+        self.assertEqual(result['results'][1]['http_status'],400)
+        self.assertNotIn('synthetic-secret',json.dumps(result))
+        self.assertEqual(ops.authorization.status('oura'),before)
+
+    def test_secret_comparison_returns_only_match_and_never_calls_platform(self):
+        ops=self.setup_ops()
+        self.prepare(ops)
+        self.assertEqual(ops.authorization.application_secret_matches('oura',client_id='synthetic-client',client_secret='synthetic-secret'),True)
+        self.assertEqual(ops.authorization.application_secret_matches('oura',client_id='synthetic-client',client_secret='other'),False)
+        self.assertEqual(self.platform.calls,[])

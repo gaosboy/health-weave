@@ -34,6 +34,10 @@ class ConnectionOperations:
 class AuthorizationOperations:
     engine: object
     context: object
+    def application_secret_matches(self, source, *, client_id, client_secret):
+        return self.engine.authorization_application_secret_matches(self.context, source, client_id, client_secret)
+    def diagnose_application(self, source, *, client_id):
+        return self.engine.authorization_diagnose_application(self.context, source, client_id)
     def applications(self, source):
         return self.engine.authorization_applications(self.context, source)
     def prepare(self, source, *, account_id='self', **application):

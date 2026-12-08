@@ -90,6 +90,20 @@ class Engine:
                 raise HealthError('AUTHORIZATION_UNSUPPORTED', 'Source does not list saved applications')
             return link.applications()
 
+    def authorization_diagnose_application(self, context, source, client_id):
+        with writer_lock(self.paths), self.repository.connect() as db:
+            self.actor(db, context)
+            link = self._authorization_link(source)
+            if not callable(getattr(link, 'diagnose_application', None)):
+                raise HealthError('AUTHORIZATION_UNSUPPORTED', 'Source does not support application authentication diagnostics')
+            return link.diagnose_application(client_id)
+
+    def authorization_application_secret_matches(self, context, source, client_id, client_secret):
+        with writer_lock(self.paths), self.repository.connect() as db:
+            self.actor(db, context)
+            link = self._authorization_link(source)
+            return link.application_secret_matches(client_id, client_secret)
+
     def authorization_prepare(self, context, source, account_id='self', **application):
         with writer_lock(self.paths), self.repository.connect() as db:
             owner = self.owner(db, context, account_id)

@@ -50,6 +50,7 @@ def parser():
     binding.add_argument('--oauth-server', choices=('modern', 'legacy'), help='Oura authorization server; defaults to modern for a new application')
     for name in ('status', 'recover'):
         oura.add_parser(name).add_argument('--account', default='self')
+    oura.add_parser('diagnose-application', help='Authenticate twice with synthetic invalid codes; requires explicit user authorization').add_argument('--client-id', required=True)
     oura.add_parser('guide')
     accounts = commands.add_parser('accounts').add_subparsers(dest='account_command', required=True)
     accounts.add_parser('list')
@@ -89,8 +90,11 @@ def main(argv=None):
                 result = bind(runtime, actor=args.actor, account_id=args.account, port=args.port, timeout=args.timeout, authorization_server=args.oauth_server)
             else:
                 ops = select_ops(runtime, args.actor, read=read_line, write=write_line, interactive=False)
-                operation = ops.authorization.status if args.oura_command == 'status' else ops.authorization.recover
-                result = operation('oura', account_id=args.account)
+                if args.oura_command == 'diagnose-application':
+                    result = ops.authorization.diagnose_application('oura', client_id=args.client_id)
+                else:
+                    operation = ops.authorization.status if args.oura_command == 'status' else ops.authorization.recover
+                    result = operation('oura', account_id=args.account)
             response = {'ok': True, 'result': result}
         elif args.command == 'init':
             response = {'ok': True, 'result': {'runtime_dir': str(runtime.paths.root), 'status': 'ready'}}

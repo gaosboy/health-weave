@@ -185,7 +185,7 @@ class OuraLink:
                 if connection is not None:
                     yield {'connection': connection}
             except HealthError as error:
-                if error.code in ('AUTHORIZATION_EXPIRED', 'OAUTH_SCOPE_REQUIRED', 'OAUTH_UNAUTHORIZED', 'OAUTH_IDENTITY_INVALID'):
+                if error.code in ('AUTHORIZATION_EXPIRED', 'OAUTH_SCOPE_REQUIRED', 'OAUTH_UNAUTHORIZED', 'OAUTH_IDENTITY_UNAUTHORIZED', 'OAUTH_IDENTITY_INVALID'):
                     with store.connect() as db:
                         db.execute("UPDATE sessions SET status='failed',tokens=NULL,verifier=NULL WHERE session_id=? AND status='tokens_received'", (row['session_id'],))
                 yield {'error': error.to_dict()}
@@ -206,3 +206,36 @@ class OuraLink:
             return []
         with self._store().connect() as db:
             return [dict(r) for r in db.execute('SELECT client_id,redirect_uri,authorization_server FROM applications ORDER BY updated_at DESC')]
+
+    def diagnose_application(self, client_id):
+        """Two explicit authentication probes; never use a real grant or save tokens."""
+        store = self._store()
+        with store.connect() as db:
+            app = db.execute('SELECT * FROM applications WHERE client_id=?', (client_id,)).fetchone()
+            if not app:
+                raise HealthError('INVALID_APPLICATION', 'Select a locally configured Oura application')
+        profile = server_profile(app['authorization_server'])
+        secret = store.decrypt(app['secret'])
+        results = []
+        for method in ('client_secret_post', 'client_secret_basic'):
+            try:
+                self.request(profile['token'], form=dict(grant_type='authorization_code',
+                    code='health-weave-diagnostic-' + secrets.token_urlsafe(32),
+                    client_id=client_id, client_secret=secret, redirect_uri=app['redirect_uri'],
+                    code_verifier=secrets.token_urlsafe(64)), client_auth=method)
+            except HealthError as error:
+                results.append({'method': method, 'http_status': getattr(error, 'http_status', None), 'error_code': error.code})
+            else:
+                results.append({'method': method, 'http_status': 200, 'error_code': 'UNEXPECTED_SUCCESS'})
+        return {'authorization_server': app['authorization_server'], 'results': results}
+
+    def application_secret_matches(self, client_id, client_secret):
+        """Explicit local comparison; never returns the stored credential."""
+        if not isinstance(client_secret, str):
+            raise HealthError('INVALID_APPLICATION', 'A candidate Client Secret is required')
+        store = self._store()
+        with store.connect() as db:
+            row = db.execute('SELECT secret FROM applications WHERE client_id=?', (client_id,)).fetchone()
+            if not row:
+                raise HealthError('INVALID_APPLICATION', 'Select a locally configured Oura application')
+            return secrets.compare_digest(store.decrypt(row['secret']).encode(), client_secret.encode())
