@@ -56,11 +56,23 @@ class AuthorizationOperations:
 class HealthOperations:
     engine: object
     context: object
-    def query(self, *, account_id='self', entity='observation', start=None, end=None):
+    def query(self, *, account_id='self', entity='observation', start=None, end=None, limit=1000, cursor=None):
+        if entity != 'observation' or any(link.describe().get('channel_model') for link in self.engine.links.values()) and any(c.source in self.engine.links and self.engine.links[c.source].describe().get('channel_model') for c in self.engine.connections(self.context, account_id)):
+            from ..engine.channel_sync import ChannelSyncService
+            return ChannelSyncService(self.engine).query(self.context, account_id, entity, start, end, limit, cursor)
         window = TimeRange(start, end) if start is not None or end is not None else None
         return self.engine.query(self.context, account_id, window, entity)
     def explain(self, entity_id, *, account_id='self'):
         return self.engine.explain(self.context, entity_id, account_id)
+
+
+@dataclass
+class DeviceOperations:
+    engine: object
+    context: object
+    def query(self, *, account_id='self', entity='all', start=None, end=None, limit=1000, cursor=None):
+        from ..engine.channel_sync import ChannelSyncService
+        return ChannelSyncService(self.engine).query(self.context, account_id, entity, start, end, limit, cursor, devices=True)
 
 
 @dataclass
@@ -96,6 +108,7 @@ class Operations:
         self.connections = ConnectionOperations(engine, context)
         self.authorization = AuthorizationOperations(engine, context)
         self.health = HealthOperations(engine, context)
+        self.devices = DeviceOperations(engine, context)
         service = SyncService(engine)
         self.sync = SyncOperations(service, context)
         self.integration = IntegrationOperations(service, context)

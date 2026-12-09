@@ -39,3 +39,32 @@ CREATE TABLE IF NOT EXISTS policies (
  account_id TEXT PRIMARY KEY REFERENCES accounts, policy_json TEXT NOT NULL
 );
 '''
+
+# Channel projections use a separate versioned domain; account/auth state is unchanged.
+SCHEMA += '''
+CREATE TABLE IF NOT EXISTS channel_projection_receipts (
+ account_id TEXT NOT NULL, connection_id TEXT NOT NULL, revision_id INTEGER NOT NULL,
+ mapper_version TEXT NOT NULL, disposition TEXT NOT NULL,
+ PRIMARY KEY(account_id,connection_id,revision_id,mapper_version)
+);
+CREATE TABLE IF NOT EXISTS channel_projected_heads (
+ account_id TEXT NOT NULL, connection_id TEXT NOT NULL, resource TEXT NOT NULL,
+ upstream_id TEXT NOT NULL, acquisition_sequence INTEGER NOT NULL, revision_id INTEGER NOT NULL,
+ PRIMARY KEY(account_id,connection_id,resource,upstream_id)
+);
+CREATE TABLE IF NOT EXISTS channel_projections (
+ account_id TEXT NOT NULL, connection_id TEXT NOT NULL, resource TEXT NOT NULL,
+ upstream_id TEXT NOT NULL, child_key TEXT NOT NULL, group_key TEXT NOT NULL,
+ candidate_json TEXT NOT NULL,
+ PRIMARY KEY(account_id,connection_id,resource,upstream_id,child_key)
+);
+CREATE INDEX IF NOT EXISTS channel_projection_groups ON channel_projections(account_id,group_key);
+CREATE TABLE IF NOT EXISTS unified_records (
+ entity_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, group_key TEXT NOT NULL,
+ entity_type TEXT NOT NULL, revision INTEGER NOT NULL, active INTEGER NOT NULL,
+ start TEXT, end TEXT, reporting_date TEXT, payload_json TEXT NOT NULL,
+ field_states_json TEXT NOT NULL, lineage_json TEXT NOT NULL,
+ UNIQUE(account_id,group_key)
+);
+CREATE INDEX IF NOT EXISTS unified_query ON unified_records(account_id,entity_type,entity_id);
+'''

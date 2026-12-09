@@ -208,6 +208,11 @@ class Engine:
             return QueryResult(owner, account['data_revision'], account['coverage_revision'], tuple(records), {'pending_batches': pending, 'windows': windows, 'scope': 'synthetic observation windows only'})
 
     def explain(self, context, entity_id, account_id='self'):
+        with self.repository.connect() as db:
+            owner = self.owner(db, context, account_id)
+            row = db.execute('SELECT lineage_json,field_states_json FROM unified_records WHERE entity_id=? AND account_id=? AND active=1', (entity_id, owner)).fetchone()
+            if row:
+                return {**json.loads(row['lineage_json']), 'field_states': json.loads(row['field_states_json'])}
         for record in self.query(context, account_id).records:
             if record.entity_id == entity_id:
                 return record.provenance

@@ -82,10 +82,12 @@ class OuraTests(unittest.TestCase):
         again = self.finish(ops, self.prepare(ops, other.account_id))
         self.assertEqual(again.connection_id, second.connection_id)
         self.assertEqual(ops.authorization.status('oura')[0]['connection_id'], first.connection_id)
-        result = ops.sync.run(account_id=other.account_id, connection_id=second.connection_id,
+        # Default resources include reporting dates: ambiguous instant ranges fail
+        # planning without making a real health request through this OAuth-only double.
+        with self.assertRaises(HealthError) as error:
+            ops.sync.run(account_id=other.account_id, connection_id=second.connection_id,
                          start='2026-01-01T00:00:00Z', end='2026-01-02T00:00:00Z')
-        self.assertEqual(result['status'], 'failed')
-        self.assertEqual(result['errors'][0]['code'], 'SYNC_UNSUPPORTED')
+        self.assertEqual(error.exception.code, 'INVALID_RANGE')
 
     def test_uniqueness_in_both_directions_preserves_original_binding(self):
         ops = self.setup_ops()

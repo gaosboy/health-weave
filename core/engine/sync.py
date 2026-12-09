@@ -159,7 +159,10 @@ class SyncService:
                 db.execute("UPDATE batches SET status='failed',error_code=? WHERE archive_id=? AND status!='applied'", (error.code, batch.archive_id))
             raise error from None
 
-    def run(self, context, *, account_id='self', connection_id=None, source=None, start=None, end=None, mode='range'):
+    def run(self, context, *, account_id='self', connection_id=None, source=None, start=None, end=None, mode='range', items=None, overlap_days=7, timezone='UTC'):
+        from .channel_sync import ChannelSyncService, is_channel_request
+        if is_channel_request(self.engine, context, account_id, connection_id, source):
+            return ChannelSyncService(self.engine).run(context, account_id=account_id, connection_id=connection_id, source=source, start=start, end=end, mode=mode, items=items, overlap_days=overlap_days, timezone=timezone)
         if mode != 'range':
             raise HealthError('MODE_UNSUPPORTED', 'Synthetic source currently supports range mode only')
         window = TimeRange(start, end)
@@ -193,11 +196,13 @@ class SyncService:
             return self._finish(context, owner, job, applied, errors)
 
     def recover(self, context, account_id='self'):
+        from .channel_sync import ChannelSyncService, is_channel_request
+        channel_result = ChannelSyncService(self.engine).recover(context, account_id) if is_channel_request(self.engine, context, account_id, None, None) else None
         with writer_lock(self.engine.paths):
             with self.engine.repository.connect() as db:
                 owner = self.engine.owner(db, context, account_id)
             with self.engine.repository.connect() as db:
-                db.execute("UPDATE jobs SET status='failed',error_code='INTERRUPTED' WHERE account_id=? AND status='running'", (owner,))
+                db.execute("UPDATE jobs SET status='failed',error_code='INTERRUPTED' WHERE account_id=? AND status='running' AND kind!='channel_sync'", (owner,))
             job = self._job(context, owner, None, 'recovery')
             applied, errors = 0, []
             for conn in self.engine.connections(context, owner):
@@ -209,7 +214,7 @@ class SyncService:
                         self.engine.links[conn.source].bind(conn)
                         with self.engine.repository.connect() as db:
                             db.execute("UPDATE connections SET status='active' WHERE connection_id=?", (conn.connection_id,))
-                    if conn.status not in ('active', 'pending'):
+                    if conn.status not in ('active', 'pending') or self.engine.links[conn.source].describe().get('channel_model'):
                         continue
                     for batch in self.engine.archive.scan(conn):
                         try:
@@ -221,6 +226,9 @@ class SyncService:
                 except Exception as exc:
                     error = exc if isinstance(exc, HealthError) else HealthError('RECOVERY_FAILED', 'Recovery failed; original evidence retained')
                     errors.append({**error.to_dict(), 'connection_id': conn.connection_id})
+            if channel_result:
+                applied += channel_result['applied']
+                errors.extend(channel_result['errors'])
             return self._finish(context, owner, job, applied, errors)
 
     def rebuild(self, context, account_id='self', policy=None):
@@ -229,6 +237,8 @@ class SyncService:
             policy = policy or self._policy(db, owner)
             self._merge(db, owner, self._candidates(db, owner), policy)
             db.execute('INSERT OR REPLACE INTO policies VALUES(?,?)', (owner, encode(policy)))
+            from .channel_sync import ChannelSyncService
+            ChannelSyncService(self.engine).rebuild(db, owner)
             return {'account_id': owner, 'actor_account_id': context.actor_account_id, 'status': 'succeeded'}
 
     def purge_connection(self, context, connection_id, account_id='self'):
@@ -240,6 +250,8 @@ class SyncService:
                     raise HealthError('CONNECTION_SCOPE', 'Connection does not belong to the owner')
                 conn = Connection(**dict(row))
                 db.execute("UPDATE connections SET status='purging' WHERE connection_id=?", (connection_id,))
+                from .channel_sync import ChannelSyncService
+                ChannelSyncService(self.engine).purge_rows(db, conn)
                 db.execute('DELETE FROM source_heads WHERE account_id=? AND connection_id=?', (owner, connection_id))
                 self._merge(db, owner, self._candidates(db, owner), self._policy(db, owner))
                 for record in db.execute('SELECT entity_id,lineage_json FROM records WHERE account_id=? AND active=0', (owner,)).fetchall():
@@ -252,6 +264,9 @@ class SyncService:
             return {'account_id': owner, 'connection_id': connection_id, 'status': 'purged'}
 
     def _cleanup_connection(self, conn):
+        link = self.engine.links.get(conn.source)
+        if link and link.describe().get('channel_model'):
+            link.channel_store().purge(conn)
         try:
             paths = [self.engine.paths.data / 'archive' / conn.source / conn.connection_id]
             for root in output_roots(self.engine.paths):

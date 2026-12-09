@@ -346,6 +346,19 @@ class OuraChannelStore:
                     self.complete_slice(connection,terminal['resource'],terminal['start'],terminal['end'],terminal['kind'],terminal['timezone'],(line.strip() for line in page_ids))
                     completed += 1
 
+    def coverage_entries(self, connection):
+        """Report actual acquired window kinds/timezones, without platform payloads."""
+        with self._db() as db:
+            if self._scope(db, connection, allow_purged=True) is None:
+                return []
+            scopes = [tuple(row) for row in db.execute(
+                'SELECT DISTINCT resource,kind,timezone FROM slices WHERE connection_id=? ORDER BY resource,kind,timezone',
+                (connection.connection_id,))]
+        return [dict(resource=resource, kind=kind, timezone=zone,
+                     **self.coverage(connection, resource, kind, zone),
+                     pending_projections=self.pending_count(connection, resource))
+                for resource,kind,zone in scopes]
+
     def purge(self, connection):
         with self._db() as db:
             self._scope(db,connection,cleanup=True)

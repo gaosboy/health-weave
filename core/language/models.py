@@ -145,6 +145,11 @@ class HealthRecord:
     provenance: dict
     entity_type: str = 'observation'
     schema_version: str = '1'
+    start: str | None = None
+    end: str | None = None
+    reporting_date: str | None = None
+    field_states: dict | None = None
+    processing_state: str = 'complete'
 
 
 @dataclass(frozen=True)

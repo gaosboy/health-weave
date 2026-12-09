@@ -28,6 +28,7 @@ def validate_redirect(uri):
 class OuraLink:
     contract_version = '1'
     version = '2'
+    mapper_version = '1'
     source = 'oura'
     synthetic = False
 
@@ -40,8 +41,9 @@ class OuraLink:
         self._channel = None
 
     def describe(self):
+        from ....language.health.entities import ENTITY_TYPES
         return {'source': self.source, 'version': self.version, 'synthetic': False, 'oauth': True,
-                'entities': [], 'range': True, 'incremental': True, 'webhook': False,
+                'entities': sorted(ENTITY_TYPES), 'mapper_version': self.mapper_version, 'channel_schema': 'oura-1.43', 'range': True, 'incremental': True, 'webhook': False,
                 'channel_model': True, 'resources': describe_resources(), 'api_version': '2.0', 'snapshot': '1.43'}
 
     def channel_store(self):

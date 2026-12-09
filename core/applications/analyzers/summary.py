@@ -8,7 +8,7 @@ class SummaryAnalyzer:
 
     def run(self, request, queries):
         snapshot = queries.query(request)
-        values = [record.payload.value for record in snapshot.records if record.payload.metric_id == 'resting_heart_rate']
+        values = [record.payload.value for record in snapshot.records if getattr(record.payload, 'metric', getattr(record.payload, 'metric_id', None)) == 'resting_heart_rate']
         return AnalysisResult(snapshot.account_id, queries.actor_account_id, self.analyzer_id, self.version,
                               snapshot.data_revision, snapshot.coverage_revision,
                               {'count': len(values), 'mean_bpm': sum(values) / len(values) if values else None,
