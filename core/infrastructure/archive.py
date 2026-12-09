@@ -80,7 +80,7 @@ class ArchiveStore:
 
     def scan(self, connection):
         """Yield independent archive references or safe integrity errors."""
-        for path in sorted(self._directory(connection).glob('*.enc')):
+        for path in self._directory(connection).glob('*.enc'):
             try:
                 yield self._decode(path, connection)[0]
             except HealthError as error:

@@ -255,7 +255,7 @@ class OuraChannelStore:
 
     def coverage(self, connection, resource, kind, timezone):
         with self._db() as db:
-            self._scope(db,connection,allow_purged=True)
+            cipher = self._scope(db,connection,allow_purged=True)
             if kind == 'snapshot':
                 return {'floor':None,'collected_through':None,'integrated_through':None}
             # SQLite streams intervals; backlog size does not become Python memory.
@@ -268,7 +268,22 @@ class OuraChannelStore:
                     collected=max(collected,row['end'])
                 if row['integrated'] and row['start'] <= integrated:
                     integrated=max(integrated,row['end'])
-            return {'floor':floor,'collected_through':collected,'integrated_through':integrated if integrated != floor else None}
+            # An earlier integrated interval cannot bypass newer pending work
+            # inside it. Include archived/committed pages from incomplete chains:
+            # their changed records already create an integration obligation even
+            # though collection has not earned a terminal slice receipt.
+            if integrated is not None:
+                pending_pages = db.execute('''SELECT p.receipt FROM pages p
+                    WHERE p.connection_id=? AND EXISTS(
+                        SELECT 1 FROM page_revisions pr JOIN revisions r USING(revision_id)
+                        WHERE pr.page_id=p.page_id AND r.acknowledged=0)''',
+                    (connection.connection_id,))
+                for pending in pending_pages:
+                    context = self._decode(cipher,pending['receipt'])['context']
+                    if (context['resource'],context['kind'],context['timezone']) == (resource,kind,timezone):
+                        pending_start,_ = self._boundaries(context['start'],context['end'],kind)
+                        integrated = min(integrated,pending_start)
+            return {'floor':floor,'collected_through':collected,'integrated_through':integrated if integrated is not None and integrated > floor else None}
 
     def reconcile_slices(self, connection):
         """Rebuild terminal manifests offline after archive/page-commit interruption.
@@ -286,19 +301,46 @@ class OuraChannelStore:
                     if scope is None:
                         return completed
                     after = scope
-                    expected, cursor = 0, None
-                    rows = db.execute('SELECT p.receipt FROM pages p JOIN page_order o USING(page_id) WHERE p.connection_id=? AND p.scope_hash=? ORDER BY o.page_ordinal,o.acquisition_sequence DESC',(connection.connection_id,scope))
+                    # Build reachability on disk in acquisition order. A greedy
+                    # newest-root traversal loses an older completed chain when
+                    # a later retry stops halfway; choosing the oldest root loses
+                    # later successful branches. Every retained node has a proven
+                    # chain to ordinal zero, so either branch can complete.
+                    db.execute('PRAGMA temp_store=FILE')
+                    db.execute('CREATE TEMP TABLE recovery_nodes(page_id TEXT PRIMARY KEY,ordinal INTEGER,sequence INTEGER,next_hash TEXT,parent_id TEXT)')
+                    db.execute('CREATE INDEX recovery_edges ON recovery_nodes(ordinal,next_hash,sequence)')
+                    rows = db.execute('SELECT p.receipt FROM pages p JOIN page_order o USING(page_id) WHERE p.connection_id=? AND p.scope_hash=? ORDER BY o.acquisition_sequence,o.page_ordinal',(connection.connection_id,scope))
+                    terminal_id = None
                     for row in rows:
                         receipt = self._decode(cipher,row['receipt'])
                         context,page = receipt['context'],receipt['page']
-                        if context['page_ordinal'] != expected or context.get('request_cursor') != cursor:
-                            continue
-                        page_ids.write(page['page_id']+'\n')
-                        expected += 1
-                        cursor = page['next_token']
-                        if cursor is None:
-                            terminal = context
-                            break
+                        ordinal,sequence = context['page_ordinal'],context['acquisition_sequence']
+                        request_cursor = context.get('request_cursor')
+                        parent_id = None
+                        if ordinal == 0:
+                            if request_cursor is not None:
+                                continue
+                        else:
+                            if request_cursor is None:
+                                continue
+                            parent = db.execute('SELECT page_id FROM recovery_nodes WHERE ordinal=? AND next_hash=? AND sequence<? ORDER BY sequence DESC LIMIT 1',
+                                (ordinal-1,_hash(request_cursor),sequence)).fetchone()
+                            if parent is None:
+                                continue
+                            parent_id = parent['page_id']
+                        next_cursor = page['next_token']
+                        db.execute('INSERT INTO recovery_nodes VALUES(?,?,?,?,?)',
+                            (page['page_id'],ordinal,sequence,_hash(next_cursor) if next_cursor is not None else None,parent_id))
+                        if next_cursor is None:
+                            terminal,terminal_id = context,page['page_id']
+                    if terminal_id is not None:
+                        chain = db.execute('''WITH RECURSIVE chain(page_id,ordinal,parent_id) AS (
+                            SELECT page_id,ordinal,parent_id FROM recovery_nodes WHERE page_id=?
+                            UNION ALL SELECT n.page_id,n.ordinal,n.parent_id FROM recovery_nodes n
+                            JOIN chain c ON n.page_id=c.parent_id)
+                            SELECT page_id FROM chain ORDER BY ordinal''',(terminal_id,))
+                        for row in chain:
+                            page_ids.write(row['page_id']+'\n')
                 if terminal is not None:
                     page_ids.seek(0)
                     self.complete_slice(connection,terminal['resource'],terminal['start'],terminal['end'],terminal['kind'],terminal['timezone'],(line.strip() for line in page_ids))

@@ -278,3 +278,70 @@ class ChannelTests(unittest.TestCase):
         self.assertEqual(self.store.pending(self.connection),[])
         with self.assertRaises(HealthError):
             self.store.ingest(self.connection,batch)
+
+    def test_new_pending_overlap_caps_older_integrated_frontier(self):
+        _, first = self.page([{'id':'x','steps':1}],start='2026-01-01',end='2026-01-04')
+        self.store.complete_slice(self.connection,'daily_activity','2026-01-01','2026-01-04','date','UTC',[first['page_id']])
+        self.store.acknowledge(self.connection,self.store.pending(self.connection)[0].revision_id)
+        _, newer = self.page([{'id':'x','steps':2}],start='2026-01-02',end='2026-01-03',operation='newer')
+        self.store.complete_slice(self.connection,'daily_activity','2026-01-02','2026-01-03','date','UTC',[newer['page_id']])
+        coverage = self.store.coverage(self.connection,'daily_activity','date','UTC')
+        self.assertEqual(coverage['collected_through'],'2026-01-04')
+        self.assertEqual(coverage['integrated_through'],'2026-01-02')
+        self.store.acknowledge(self.connection,self.store.pending(self.connection)[0].revision_id)
+        self.assertEqual(self.store.coverage(self.connection,'daily_activity','date','UTC')['integrated_through'],'2026-01-04')
+
+    def test_incomplete_new_page_still_caps_older_integrated_freshness(self):
+        _, first = self.page([{'id':'x','steps':1}],start='2026-01-01',end='2026-01-04')
+        self.store.complete_slice(self.connection,'daily_activity','2026-01-01','2026-01-04','date','UTC',[first['page_id']])
+        self.store.acknowledge(self.connection,self.store.pending(self.connection)[0].revision_id)
+        self.page([{'id':'x','steps':2}],start='2026-01-02',end='2026-01-03',operation='incomplete',next_token='cursor')
+        self.assertEqual(self.store.coverage(self.connection,'daily_activity','date','UTC')['integrated_through'],'2026-01-02')
+
+    def test_archive_scan_yields_before_enumerating_remaining_paths(self):
+        batch, _ = self.page([{'id':'first'}])
+        path = self.archive._directory(self.connection) / (batch.archive_id + '.enc')
+        class RemainingNotVisited(Exception):
+            pass
+        class LazyDirectory:
+            def glob(self, pattern):
+                yield path
+                raise RemainingNotVisited()
+        from unittest.mock import patch
+        with patch.object(self.archive,'_directory',return_value=LazyDirectory()):
+            scan = self.archive.scan(self.connection)
+            self.assertEqual(next(scan),batch)
+            with self.assertRaises(RemainingNotVisited):
+                next(scan)
+
+    def test_recovery_finds_complete_chain_before_newer_incomplete_retry(self):
+        self.page([],next_token='old')
+        self.page([],ordinal=1,cursor='old')
+        self.page([],next_token='new')
+        self.assertEqual(self.store.reconcile_slices(self.connection),1)
+        self.assertEqual(self.store.coverage(self.connection,'daily_activity','date','UTC')['collected_through'],'2026-01-02')
+
+    def test_recovery_finds_new_complete_branch_after_old_dead_end(self):
+        self.page([],next_token='shared')
+        self.page([],ordinal=1,cursor='shared',next_token='dead')
+        self.page([],ordinal=1,cursor='shared',next_token='live')
+        self.page([],ordinal=2,cursor='live')
+        self.assertEqual(self.store.reconcile_slices(self.connection),1)
+        self.assertEqual(self.store.coverage(self.connection,'daily_activity','date','UTC')['collected_through'],'2026-01-02')
+
+    def test_equivalent_offsets_and_fractional_seconds_form_contiguous_coverage(self):
+        windows = [
+            ('2026-01-01T08:00:00+08:00','2026-01-01T08:00:00.1+08:00'),
+            ('2026-01-01T00:00:00.100000Z','2026-01-01T00:00:00.20Z'),
+        ]
+        for index,(start,end) in enumerate(windows):
+            sequence = self.store.allocate(self.connection)
+            context = dict(operation_id='fractional-offset-'+str(index),resource='heartrate',start=start,end=end,
+                           kind='time',timezone='UTC',page_ordinal=0,acquisition_sequence=sequence)
+            batch = self.archive.write(self.connection,b'{"data":[],"next_token":null}',context=context)
+            page = self.store.ingest(self.connection,batch)
+            self.store.complete_slice(self.connection,'heartrate',start,end,'time','UTC',[page['page_id']])
+        coverage = self.store.coverage(self.connection,'heartrate','time','UTC')
+        self.assertEqual(coverage,dict(floor='2026-01-01T00:00:00.000000Z',
+                                    collected_through='2026-01-01T00:00:00.200000Z',
+                                    integrated_through='2026-01-01T00:00:00.200000Z'))
