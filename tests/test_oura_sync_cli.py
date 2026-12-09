@@ -58,3 +58,47 @@ class SyncCliTests(unittest.TestCase):
                      read=lambda _: next(answers), secret=lambda _: 'synthetic-secret', write=written.append)
         self.assertEqual(error.exception.code, 'OAUTH_CANCELLED')
         self.assertTrue(any('sleep' in line for line in written))
+
+    def test_oura_sync_omitted_account_targets_default_not_explicit_actor(self):
+        self.ops.accounts.initialize(default_account_id=self.owner.account_id)
+        code, response = self.cli('oura', 'sync', '--start', '2026-01-01', '--end', '2026-01-02', '--items', 'daily_activity')
+        self.assertEqual(code, 0, response)
+        self.assertEqual(response['result']['account_id'], self.owner.account_id)
+        self.assertEqual(response['result']['actor_account_id'], self.ops.context.actor_account_id)
+
+    def test_oura_sync_empty_and_valueless_account_use_default(self):
+        self.ops.accounts.initialize(default_account_id=self.owner.account_id)
+        for account_args in (('--account', ''), ('--account', '  '), ('--account',)):
+            with self.subTest(account_args=account_args):
+                code, response = self.cli('oura', 'sync', *account_args, '--start', '2026-01-01', '--end', '2026-01-02', '--items', 'daily_activity')
+                self.assertEqual(code, 0, response)
+                self.assertEqual(response['result']['account_id'], self.owner.account_id)
+
+    def test_oura_sync_self_remains_the_actor(self):
+        self.ops.accounts.initialize(default_account_id=self.owner.account_id)
+        self.ops.connections.connect('oura')
+        code, response = self.cli('oura', 'sync', '--account', 'self', '--start', '2026-01-01', '--end', '2026-01-02', '--items', 'daily_activity')
+        self.assertEqual(code, 0, response)
+        self.assertEqual(response['result']['account_id'], self.ops.context.actor_account_id)
+
+    def test_oura_sync_missing_default_does_not_guess_an_owner(self):
+        code, response = self.cli('oura', 'sync', '--start', '2026-01-01', '--end', '2026-01-02', '--items', 'daily_activity')
+        self.assertEqual(code, 1)
+        self.assertEqual(response['error']['code'], 'DEFAULT_ACCOUNT_REQUIRED')
+        self.assertEqual(self.link.calls, [])
+
+    def test_oura_sync_unbound_default_does_not_fall_back_to_actor(self):
+        unbound = self.ops.accounts.create('Unbound synthetic account')
+        self.ops.accounts.initialize(default_account_id=unbound.account_id)
+        self.ops.connections.connect('oura')
+        code, response = self.cli('oura', 'sync', '--start', '2026-01-01', '--end', '2026-01-02', '--items', 'daily_activity')
+        self.assertEqual(code, 1)
+        self.assertEqual(response['error']['code'], 'CONNECTION_REQUIRED')
+        self.assertEqual(self.link.calls, [])
+
+    def test_generic_oura_sync_uses_default_target_with_explicit_actor(self):
+        self.ops.accounts.initialize(default_account_id=self.owner.account_id)
+        code, response = self.cli('sync', '--source', 'oura', '--start', '2026-01-01', '--end', '2026-01-02', '--items', 'daily_activity')
+        self.assertEqual(code, 0, response)
+        self.assertEqual(response['result']['account_id'], self.owner.account_id)
+        self.assertEqual(response['result']['actor_account_id'], self.ops.context.actor_account_id)

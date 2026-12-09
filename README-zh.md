@@ -51,7 +51,7 @@ CLI 同步日期结束值包含当日，公共 Python 范围和日期查询结�
 
 资源、时间片和游标页严格串行。每页先归档原始字节，完整写入私有 Oura 模型，再映射到强类型统一实体。映射失败保留渠道数据，可用 `recover` 离线恢复。结果区分 `collected_through`、`integrated_through`、待处理数量及逐项目错误；部分或失败返回非零退出码。[映射清单](docs/oura-api/mapping.md)说明仅保留在渠道的字段及映射工作预算。
 
-协助家人时，在命令前使用 `--actor ACTOR_ID`，在 `sync` 后使用 `--account OWNER_ID`；省略调用者时使用已配置默认账户，同步不会新建账户。通用 `sync --source oura` 支持相同参数。`query --entity sleep_episode` 或 Python `ops.health.query(...)` 读取统一健康实体；`ops.devices.query(...)` 独立查询设备。模型保留测量方法与上下文，SDNN、RMSSD 和方法未知的 HRV 分开，不混合不同平台评分。WHOOP 和 Apple Health 仅参与模型设计，尚未接入。
+协助家人时，在命令前使用 `--actor ACTOR_ID`，在 `sync` 后使用 `--account OWNER_ID`；Oura 同步的 `--account ACCOUNT_ID` 选择该 Account 关联的 Oura；省略、空字符串或不带值时选择已配置默认 Account，独立于 `--actor`。显式 `--account self` 仍指调用者。省略调用者时使用已配置默认账户，同步不会新建账户；缺少默认账户或目标未关联 Oura 时明确报错。通用 `sync --source oura` 支持相同参数。`query --entity sleep_episode` 或 Python `ops.health.query(...)` 读取统一健康实体；`ops.devices.query(...)` 独立查询设备。模型保留测量方法与上下文，SDNN、RMSSD 和方法未知的 HRV 分开，不混合不同平台评分。WHOOP 和 Apple Health 仅参与模型设计，尚未接入。
 
 验证使用合成平台与临时存储；真实 Oura 分页、授权和 Token 轮换仍需单独授权联调。本轮不更新消费 SKILL 说明或打包产物。
 

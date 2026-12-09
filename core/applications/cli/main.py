@@ -58,6 +58,25 @@ def sync_params(args):
                 overlap_days=args.overlap_days, timezone=args.timezone)
 
 
+def oura_sync_scope(ops, args):
+    """Resolve target ownership independently from the calling Account."""
+    owner = args.account.strip() if args.account is not None else None
+    if not owner:
+        default = ops.accounts.default()
+        if default is None:
+            raise HealthError('DEFAULT_ACCOUNT_REQUIRED', 'Specify --account ACCOUNT_ID or configure a default Account before syncing Oura')
+        owner = default.account_id
+    connections = [connection for connection in ops.connections.list(account_id=owner)
+                   if connection.source == 'oura' and connection.status == 'active']
+    if args.connection:
+        connections = [connection for connection in connections if connection.connection_id == args.connection]
+        if not connections:
+            raise HealthError('CONNECTION_SCOPE', 'Oura connection does not belong to the selected Account or is inactive')
+    if len(connections) != 1:
+        raise HealthError('CONNECTION_REQUIRED', 'The selected Account needs an active Oura binding before synchronization')
+    return {'account_id': owner, 'connection_id': connections[0].connection_id}
+
+
 def parser():
     result = argparse.ArgumentParser(prog='health-weave', description='Local health system with synthetic sources and serial Oura channel synchronization.')
     result.add_argument('--runtime-dir', type=Path)
@@ -76,7 +95,7 @@ def parser():
     binding.add_argument('--timeout', type=int, default=600)
     binding.add_argument('--oauth-server', choices=('modern', 'legacy'), help='Oura authorization server; defaults to modern for a new application')
     oura_sync = oura.add_parser('sync', help='Serial range/full/incremental sync; date ends include the named day')
-    oura_sync.add_argument('--account', default='self')
+    oura_sync.add_argument('--account', nargs='?', default=None, help='Owner Account ID or self; omitted or empty uses the default Account, independently of --actor')
     oura_sync.add_argument('--connection')
     oura_sync.add_argument('--start', help='ISO date or aware timestamp; required for range/full')
     oura_sync.add_argument('--end', help='Inclusive ISO date or exclusive aware timestamp; range requires end')
@@ -90,7 +109,10 @@ def parser():
     accounts.add_parser('create').add_argument('display_name')
     for name in ['connect', 'sync', 'query', 'analyze', 'recover', 'explain', 'purge']:
         command = commands.add_parser(name)
-        command.add_argument('--account', default='self', help='Target Owner Account ID or self')
+        if name == 'sync':
+            command.add_argument('--account', nargs='?', default=None, help='Target Owner Account ID or self; Oura uses the default Account when omitted or empty')
+        else:
+            command.add_argument('--account', default='self', help='Target Owner Account ID or self')
         if name == 'connect':
             command.add_argument('source')
         if name in ['sync', 'purge']:
@@ -133,7 +155,7 @@ def main(argv=None):
             else:
                 ops = select_ops(runtime, args.actor, read=read_line, write=write_line, interactive=False)
                 if args.oura_command == 'sync':
-                    result = ops.sync.run(account_id=args.account, connection_id=args.connection, source='oura', **sync_params(args))
+                    result = ops.sync.run(source='oura', **oura_sync_scope(ops, args), **sync_params(args))
                 elif args.oura_command == 'diagnose-application':
                     result = ops.authorization.diagnose_application('oura', client_id=args.client_id)
                 else:
@@ -164,6 +186,10 @@ def main(argv=None):
                 if name == 'sync':
                     params['source'] = args.source
                     params.update(sync_params(args))
+                    if args.source == 'oura':
+                        params.update(oura_sync_scope(ops, args))
+                    elif args.account is None:
+                        params['account_id'] = 'self'
                 if name in ['query', 'analyze']:
                     params.update(start=args.start, end=args.end)
                 if name == 'query':

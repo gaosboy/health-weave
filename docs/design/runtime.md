@@ -38,7 +38,7 @@ health-weave oura sync --mode incremental --items daily_activity,sleep,heartrate
 
 `oura bind` 不带 `--items` 时仍只申请识别平台用户所需的个人资料权限。绑定成功不代表具备健康权限；需要对应健康项目时显式重新授权。Modern 使用 `extapi:` scopes，legacy 使用其支持的旧 scope。新版压力、设备等项目在旧授权服务器可能不可用；缺权限、未知权限、无数据与平台/订阅禁止分开报告。授权向导仍使用 state、S256 PKCE、issuer 校验、临时回环回调，以及按会话固定的 modern/legacy 端点。回调默认 `http://localhost:8765/oura/callback`。详情见[授权说明](../oura-api/binding.md)。
 
-首次绑定向导可以初始化主账户；同步命令只使用已有账户，不自动创建账户。已配置默认 Account 时，`oura sync` 与通用 `sync/query/recover` 可以使用该调用者；`--actor ACTOR_ID` 显式覆盖调用者。`--account OWNER_ID` 选择被维护账户，`self` 始终是调用者，不因选择家人而切换身份。每个 Account 仍至多绑定一个 Oura 用户，重新授权保留原连接且不能换绑到其他 Owner。
+首次绑定向导可以初始化主账户；同步命令只使用已有账户，不自动创建账户。已配置默认 Account 时，`oura sync` 与通用 `sync/query/recover` 可以使用该调用者；`--actor ACTOR_ID` 显式覆盖调用者。Oura 同步的 `--account OWNER_ID` 选择该 Account 关联的 Oura，省略、空字符串或不带值时选择已配置默认 Account，即使显式指定了其他 `--actor` 也不改变默认目标；没有默认账户或目标没有活跃 Oura 关联时明确报错。显式 `--account self` 始终是调用者，不因选择家人而切换身份。`sync --source oura` 使用同样的账户选择规则，公共 Python 操作省略 `account_id` 时仍为 `self`。每个 Account 仍至多绑定一个 Oura 用户，重新授权保留原连接且不能换绑到其他 Owner。
 
 通用命令支持同样的模式：
 
