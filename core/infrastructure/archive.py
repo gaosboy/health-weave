@@ -15,15 +15,21 @@ class ArchiveStore:
     def _directory(self, connection):
         return self.paths.data / 'archive' / safe_id(connection.source) / safe_id(connection.connection_id)
 
-    def write(self, connection, payload):
+    def write(self, connection, payload, context=None):
         if getattr(self.keys, 'demo_only', False) and connection.source not in ('demo', 'demo-secondary'):
             raise HealthError('DEMO_ONLY', 'Demo file keys only support built-in synthetic sources')
         directory = self._directory(connection)
         # A lost key must never be replaced when prior evidence already exists.
         create = not directory.exists() or not any(directory.glob('*.enc'))
+        # A sequenced channel acquisition allocates its key before the request.
+        # Losing that key during the request must not initialize a replacement.
+        if context is not None and 'acquisition_sequence' in context:
+            create = False
         key = self.keys.get(connection.connection_id, create=create)
         batch = ArchivedBatch(str(uuid.uuid4()), connection.account_id, connection.connection_id, connection.source, hashlib.sha256(payload).hexdigest(), now())
         envelope = {'batch': asdict(batch), 'payload': base64.b64encode(payload).decode()}
+        if context is not None:
+            envelope['context'] = context
         token = Fernet(key).encrypt(json.dumps(envelope, sort_keys=True).encode())
         try:
             atomic_write(directory / (batch.archive_id + '.enc'), token)
@@ -31,7 +37,7 @@ class ArchiveStore:
             raise HealthError('ARCHIVE_UNAVAILABLE', 'Archive could not be persisted', retryable=True) from None
         return batch
 
-    def _decode(self, path, connection):
+    def _decode_full(self, path, connection):
         key = self.keys.get(connection.connection_id)
         try:
             envelope = json.loads(Fernet(key).decrypt(path.read_bytes()))
@@ -41,9 +47,20 @@ class ArchiveStore:
                 raise HealthError('EVIDENCE_MISMATCH', 'Archive belongs to a different owner or connection')
             if batch.archive_id != path.stem or hashlib.sha256(payload).hexdigest() != batch.payload_hash:
                 raise ValueError()
-            return batch, payload
+            return batch, payload, envelope.get('context', {})
         except (InvalidToken, ValueError, TypeError, KeyError, OSError):
             raise HealthError('ARCHIVE_INVALID', 'Archive is missing or fails integrity validation') from None
+
+    def _decode(self, path, connection):
+        batch, payload, _ = self._decode_full(path, connection)
+        return batch, payload
+
+    def context(self, batch, connection):
+        """Read acquisition context from authenticated, encrypted evidence."""
+        actual, _, context = self._decode_full(self._directory(connection) / (safe_id(batch.archive_id) + '.enc'), connection)
+        if actual != batch:
+            raise HealthError('ARCHIVE_INVALID', 'Archive metadata does not match the stored evidence')
+        return context
 
     def read(self, batch, connection):
         if (batch.account_id, batch.connection_id, batch.source) != (connection.account_id, connection.connection_id, connection.source):
