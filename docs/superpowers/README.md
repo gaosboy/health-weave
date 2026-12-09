@@ -4,7 +4,7 @@ Dated documents preserve the rationale and proposed execution of earlier work. T
 
 | Directory | Documents |
 | --- | --- |
-| `specs/` | [Oura binding design, 2026-12-07](specs/2026-12-07-oura-binding-design.md) |
+| `specs/` | [Oura binding design, 2026-12-07](specs/2026-12-07-oura-binding-design.md); [proposed Oura sync design, 2026-12-09](specs/2026-12-09-oura-sync-design.md) |
 | `plans/` | [Oura binding implementation plan, 2026-12-07](plans/2026-12-07-oura-binding.md) |
 
 Keep historical records distinct from current [task guides](../agent-guides/README.md) and [platform references](../README.md). Adding a historical plan does not make its capabilities available.
