@@ -9,7 +9,7 @@
 OpenAPI SHA-256: `235e5f2f762756fc37ea24a894d184a4cdb92743c7d2b909b13ace924bd8a73d`.
 Discovery SHA-256: `3745bbd517f11d9184c83489d610064ea2381c34ac718a08ee51ecf72f3ae530`.
 
-Before integration, check the [official v2 documentation](https://cloud.ouraring.com/v2/docs) for resources, scopes, pagination, updates/deletion, and rate limits. Record the API and mapping versions actually used. Oura authorization binding is implemented; health synchronization is not. Use the [source integration guide](../agent-guides/source-integration.md) for engineering rules.
+Before integration, check the [official v2 documentation](https://cloud.ouraring.com/v2/docs) for resources, scopes, pagination, updates/deletion, and rate limits. Record the API and mapping versions actually used. Oura binding and serial channel-first synchronization are implemented. See the [mapping inventory](mapping.md) and [runtime behavior](../design/runtime.md) for complete channel collection, unified coverage, consent extension, automatic refresh and limits. Use the [source integration guide](../agent-guides/source-integration.md) for engineering rules.
 
 Keep the original specification unchanged; consult its JSON and official documentation directly rather than maintaining duplicate exports. Syntax check:
 

@@ -2,9 +2,9 @@
 
 [English](README.md)
 
-Health Weave 是面向智能体和家庭成员的本地多数据源健康系统。保留来源证据，通过公共操作提供统一查询、分析与报告。已支持 Oura 账号绑定；WHOOP 仍为计划接入。
+Health Weave 是面向智能体和家庭成员的本地多数据源健康系统。保留来源证据，通过公共操作提供统一查询、分析与报告。已支持 Oura 绑定与渠道优先健康同步；WHOOP 和 Apple Health 连接器仍为计划接入。
 
-当前可运行流程使用合成来源：采集 → 加密归档 → 映射 → 整合 → 查询 → 分析 → HTML 报告。已支持 Oura OAuth 绑定，尚未实现真实健康数据同步，详见[运行能力与限制](docs/design/runtime.md)。
+Oura 已支持 OAuth 绑定，以及串行采集 → 加密归档 → Oura 渠道模型入库 → 映射 → 统一整合 → 查询。独立合成演示覆盖分析与 HTML 报告，WHOOP 和 Apple Health 连接器尚未实现，详见[运行能力与限制](docs/design/runtime.md)。
 
 ## 安装与运行
 
@@ -18,7 +18,7 @@ python3 -m venv .venv
 
 也可用 `.venv/bin/python -m core` 加相同参数运行。演示创建两个账户，由其中一个作为发起账户维护另一个的数据，生成三条合成静息心率观测（60、70、80 bpm），以及均值为 70 bpm 的 HTML 报告。重复运行复用演示账户和连接。JSON 输出包含报告绝对路径。
 
-演示文件密钥仅适用于合成来源。普通运行使用系统 keyring，密钥不可用时失败。数据库和报告依赖本地权限与磁盘保护，本身不加密。
+演示文件密钥仅适用于合成来源。普通运行使用系统 keyring，密钥不可用时失败。核心统一数据库和报告依赖本地权限与磁盘保护，本身不加密；原始归档和 Oura 渠道载荷加密保存。
 
 ## 关联 Oura
 
@@ -34,7 +34,27 @@ python3 -m venv .venv
 
 命令行交互统一使用英文，说明与指引维护中英文版本。在浏览器授权步骤打开 Allow all（全部授权），允许页面列出的全部权限；它只覆盖本次请求，未来同步可能需要重新授权。向导分三步显示应用凭据、浏览器授权和账号保存，支持终端颜色（遵循 `NO_COLOR`）与回调等待进度；本机已保存的应用可直接复用加密凭据。按向导询问注册 Oura 应用；[中文离线注册指引](resources/oura-registration-zh.html)与[英文版](resources/oura-registration.html)可互相切换，共用四张截图。`oura guide` 默认打开英文，`oura guide --language zh` 打开中文，两者都会导出双语页面、样式和图片以供离线浏览。回调地址登记为 `http://localhost:8765/oura/callback`，使用 `oura bind --port PORT` 时以终端显示的新地址为准。在本地终端输入 Client ID 和 Secret，Secret 隐藏输入后显示首尾各四个字符的掩码确认（`abcd-********-wxyz`），不足九位时全部隐藏；确认时输入 `r` 可重新填写，包括复用已有应用时。程序去除首尾粘贴空白，拒绝内部空白与控制字符，仅保存确认后的值。不要发送给智能体或粘贴回调 URL。程序倒计时 5 秒打开授权页，成功后页面倒计时 3 秒尝试关闭，服务倒计时 5 秒释放临时回环监听；拒绝、取消、超时或失败也会关闭监听。浏览器和终端应在同一台电脑；远程环境需自行配置回环转发。
 
-独立授权库位于 `data/providers/oura/auth.sqlite3`，Secret 与令牌使用系统 keyring 密钥加密；每个 Account 独立关联。新应用默认使用新版授权与 Token 服务器。回调地址一致但旧 cloud 授权页仍报 `400 invalid_request` 时，用 `oura bind --oauth-server modern` 重试；旧应用可显式使用 `--oauth-server legacy`。会话固定服务器，回调携带 issuer 时进行校验。仅申请个人资料权限以确认稳定用户身份：modern 发送 `extapi:personal`，legacy 发送 `personal`，不扩大权限、不同步健康记录。`OAUTH_SCOPE_INVALID` 表示平台拒绝了请求的权限，应确认应用允许个人资料访问后重新授权，与用户主动拒绝区分。`OAUTH_TOKEN_CLIENT_INVALID` / `OAUTH_TOKEN_UNAUTHORIZED` 表示令牌交换阶段的客户端认证失败，应核对 Client ID 与 Secret；`OAUTH_IDENTITY_UNAUTHORIZED` 表示令牌保存后身份查询被拒绝。浏览器带回 code 不代表令牌交换已成功。`oura status --account OWNER_ID` 查看安全元信息；令牌已保存但身份查询或核心提交失败时，用原调用者运行 `oura recover --account OWNER_ID`。未保存或已过期的令牌需要重新授权。重新授权保留原连接，不自动换绑。尚未实现令牌刷新、应用 Secret 轮换、断开或授权删除；清理健康数据不代表撤销 Oura 授权。见[绑定与数据库说明](docs/oura-api/binding.md)。
+独立授权库位于 `data/providers/oura/auth.sqlite3`，Secret 与令牌使用系统 keyring 密钥加密；每个 Account 独立关联。新应用默认使用新版授权与 Token 服务器。回调地址一致但旧 cloud 授权页仍报 `400 invalid_request` 时，用 `oura bind --oauth-server modern` 重试；旧应用可显式使用 `--oauth-server legacy`。会话固定服务器，回调携带 issuer 时进行校验。不带 `--items` 时仅申请个人资料权限确认稳定用户身份：modern 发送 `extapi:personal`，legacy 发送 `personal`。显式 `--items` 扩展选定数据项目的授权；绑定操作本身不执行健康同步。`OAUTH_SCOPE_INVALID` 表示平台拒绝了请求的权限，应确认应用允许个人资料访问后重新授权，与用户主动拒绝区分。`OAUTH_TOKEN_CLIENT_INVALID` / `OAUTH_TOKEN_UNAUTHORIZED` 表示令牌交换阶段的客户端认证失败，应核对 Client ID 与 Secret；`OAUTH_IDENTITY_UNAUTHORIZED` 表示令牌保存后身份查询被拒绝。浏览器带回 code 不代表令牌交换已成功。`oura status --account OWNER_ID` 查看安全元信息；令牌已保存但身份查询或核心提交失败时，用原调用者运行 `oura recover --account OWNER_ID`。未保存或已过期的令牌需要重新授权。重新授权保留原连接，不自动换绑。健康同步会在 Link 内刷新过期令牌，一次性刷新结果不确定时要求重新授权。尚未实现应用 Secret 轮换、断开或授权删除；清理健康数据不代表撤销 Oura 授权。见[绑定与数据库说明](docs/oura-api/binding.md)。
+
+## 同步 Oura 数据
+
+明确授权读取所选健康数据后，在自己的终端执行；现有仅身份授权需先显式扩展权限：
+
+```sh
+.venv/bin/health-weave oura bind --items daily_activity,sleep,heartrate
+.venv/bin/health-weave oura sync --mode range --start 2026-11-01 --end 2026-11-30 --items daily_activity,sleep,heartrate
+.venv/bin/health-weave oura sync --mode full --start 2020-01-01 --items daily_activity,sleep,heartrate
+.venv/bin/health-weave oura sync --mode incremental --items daily_activity,sleep,heartrate --overlap-days 7
+```
+
+CLI 同步日期结束值包含当日，公共 Python 范围和日期查询结束值排除当日；时间戳结束值排除该时刻且必须带偏移。`full` 必须提供明确历史开始；`incremental` 要求每个范围项目已有采集基线，默认回看 7 天。省略 `--items` 选择全部 19 个资源，`sources` 可查看项目名称。设备/个人资料快照不声称历史覆盖。`--timezone` 指定日期转换为采样边界的时区，默认 UTC。
+
+资源、时间片和游标页严格串行。每页先归档原始字节，完整写入私有 Oura 模型，再映射到强类型统一实体。映射失败保留渠道数据，可用 `recover` 离线恢复。结果区分 `collected_through`、`integrated_through`、待处理数量及逐项目错误；部分或失败返回非零退出码。[映射清单](docs/oura-api/mapping.md)说明仅保留在渠道的字段及映射工作预算。
+
+协助家人时，在命令前使用 `--actor ACTOR_ID`，在 `sync` 后使用 `--account OWNER_ID`；省略调用者时使用已配置默认账户，同步不会新建账户。通用 `sync --source oura` 支持相同参数。`query --entity sleep_episode` 或 Python `ops.health.query(...)` 读取统一健康实体；`ops.devices.query(...)` 独立查询设备。模型保留测量方法与上下文，SDNN、RMSSD 和方法未知的 HRV 分开，不混合不同平台评分。WHOOP 和 Apple Health 仅参与模型设计，尚未接入。
+
+验证使用合成平台与临时存储；真实 Oura 分页、授权和 Token 轮换仍需单独授权联调。本轮不更新消费 SKILL 说明或打包产物。
+
 
 ## 命令与运行数据
 
@@ -135,6 +155,6 @@ tests/               # 合成数据回归测试
 
 生成 `dist/health-weave-<version>.skill.zip`，它是 ZIP 归档，包含 `health-weave/` Skill 目录、应用 wheel 和安装助手。将目录解压到 Agent 的 Skill 位置；Agent 按照 `SKILL.md`，在该目录运行 `python3 scripts/install.py` 即可安装，无需源码仓库。安装复用一个 `~/.health-weave/runtime/` 环境，并下载 Python 依赖；记录默认保存在 `~/.health-weave/record/`。
 
-使用说明维护在 `ops/skills/SKILL.md.template` 中；构建时生成 `SKILL.md`，应用与 Skill 版本统一读取 `pyproject.toml`。模板随实际能力同步维护。当前包支持合成来源、同步、查询、报告及个性化数据消费脚本，已支持 Oura 交互授权，尚未实现 Oura 健康同步及 WHOOP 授权。构建产物由 Git 忽略。
+使用说明维护在 `ops/skills/SKILL.md.template` 中；构建时生成 `SKILL.md`，应用与 Skill 版本统一读取 `pyproject.toml`。模板随实际能力同步维护。当前包支持合成来源、同步、查询、报告及个性化数据消费脚本，已支持 Oura 交互授权与 CLI 健康同步；本轮消费 SKILL 说明与产物保持不变，WHOOP 授权尚未实现。构建产物由 Git 忽略。
 
 明确获得用户授权后，可运行 `oura diagnose-application --client-id CLIENT_ID`：用已保存凭据分别发起一次表单认证与一次 Basic 认证请求，授权码为合成无效值，不重用用户回调 code；只返回安全状态和错误码，不保存令牌。普通绑定不会自动执行此诊断。

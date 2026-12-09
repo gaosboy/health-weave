@@ -1,6 +1,6 @@
 # Oura synchronization, channel models, and unified health data
 
-Status: revised proposal for user review, 2026-12-09. Incorporates the user's three design corrections: independent persistent channel models before unified mapping, a unified model informed by Oura/WHOOP/Apple Health, and strictly serial automatic pagination. This document describes planned behavior, not implemented capabilities. This revision changes design only; implementation, an implementation plan, and consumer SKILL updates are outside this edit.
+Status: revised design approved for implementation by the user, 2026-12-09. Incorporates the user's three design corrections: independent persistent channel models before unified mapping, a unified model informed by Oura/WHOOP/Apple Health, and strictly serial automatic pagination. This document describes planned behavior, not implemented capabilities. The original revision was design-only; implementation is tracked in the [execution plan](../plans/2026-12-09-oura-sync.md). Consumer SKILL updates remain outside this round.
 
 ## 1. Objective, evidence, and decisions
 
@@ -80,7 +80,7 @@ No distributed transaction across the channel store and core store is assumed. C
 Each source object has a `ChannelRecordKey(source, account_id, connection_id, resource, upstream_id)`. A revision contains:
 
 ```text
-ChannelRecordRevision
+ChannelRevision
   key, channel_revision, channel_schema_version
   acquisition_sequence, upstream_updated_at?, revision_basis
   payload: typed platform resource model

@@ -4,7 +4,7 @@
 
 ## Project and current scope
 
-Health Weave is a local, multi-source health system for agents and families. The runnable pipeline uses synthetic sources for encrypted archives, Observation integration, queries, analysis, and HTML reports. Oura OAuth binding is implemented; Oura health synchronization and WHOOP integration are not implemented. Target designs do not imply implemented capabilities; consult [runtime capabilities](docs/design/runtime.md) when assessing support.
+Health Weave is a local, multi-source health system for agents and families. The synthetic demo covers encrypted archives, Observation integration, queries, analysis, and HTML reports. Oura OAuth binding and serial channel-first health synchronization are implemented; WHOOP and Apple Health connectors are not implemented. Channel data is persisted completely before mapping into the unified model. Target designs do not imply implemented capabilities; consult [runtime capabilities](docs/design/runtime.md) when assessing support.
 
 `Account` is the only system account model. `account_id` identifies the data owner; `actor_account_id` identifies the caller. Family members may maintain each other's data. `self` always means the caller; selecting another owner does not switch identity. All processing stays scoped to the target owner.
 

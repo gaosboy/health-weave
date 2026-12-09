@@ -4,7 +4,7 @@
 
 ## 项目与当前范围
 
-Health Weave 是面向智能体和家庭的本地多数据源健康系统。可运行管线使用合成来源，贯通加密归档、Observation 整合、查询、分析和 HTML 报告。已实现 Oura OAuth 绑定；尚未实现 Oura 健康同步及 WHOOP 接入。目标设计不代表已实现能力；判断支持范围时查阅[运行能力](docs/design/runtime.md)。
+Health Weave 是面向智能体和家庭的本地多数据源健康系统。合成演示贯通加密归档、Observation 整合、查询、分析和 HTML 报告。已实现 Oura OAuth 绑定与串行渠道优先健康同步；WHOOP 和 Apple Health 连接器尚未实现。完整渠道数据先持久化，再映射到统一模型。目标设计不代表已实现能力；判断支持范围时查阅[运行能力](docs/design/runtime.md)。
 
 `Account` 是唯一系统账户模型。`account_id` 表示数据 Owner，`actor_account_id` 表示调用者。家庭成员可相互维护数据。`self` 始终指调用者，选择其他 Owner 不切换身份。所有处理限定目标 Owner。
 
