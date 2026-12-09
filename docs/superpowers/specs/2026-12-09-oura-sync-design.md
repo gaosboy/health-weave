@@ -1,40 +1,199 @@
-# Oura synchronization and unified health entities
+# Oura synchronization, channel models, and unified health data
 
-Status: proposed for user review, 2026-12-09. This document does not describe implemented capabilities. Implementation and the implementation plan start after design approval. Consumer SKILL changes are explicitly excluded from this round.
+Status: revised proposal for user review, 2026-12-09. Incorporates the user's three design corrections: independent persistent channel models before unified mapping, a unified model informed by Oura/WHOOP/Apple Health, and strictly serial automatic pagination. This document describes planned behavior, not implemented capabilities. This revision changes design only; implementation, an implementation plan, and consumer SKILL updates are outside this edit.
 
-## 1. Objective and evidence
+## 1. Objective, evidence, and decisions
 
-Implement selectable-resource synchronization over explicit time windows, then compose full and incremental synchronization from the same operation. Provide an installed command-line entry point and synthetic tests. Preserve Account ownership, encrypted raw evidence, public ToolChain access, idempotency, and recoverability throughout.
+Implement complete Oura collection over selectable resources and explicit windows, with full and incremental modes composed from the same range operation. Each page must first enter the persistent Oura data model, then be mapped into unified candidates and merged into the unified health model. Provide an installed CLI after implementation and synthetic end-to-end tests.
 
-The working tree was clean before this design. Current code implements Oura binding, two scalar Observation metrics, one Observation merge adapter, encrypted raw archives, and range-only synthetic synchronization. `pyproject.toml` is at 0.1.6; runtime documentation still describes older releases. The latter must be reconciled with implementation, without claiming planned capabilities as current.
+The system has **two model families**:
 
-References inspected:
+1. A unified health model, defined by Language and shared by consumers, combining semantically compatible data from multiple channels.
+2. A channel data model for each source, preserving that platform's complete data structure and independent revisions. This round implements Oura's model. WHOOP and Apple Health models will be implemented with their future adapters.
 
-- [Source integration](../../agent-guides/source-integration.md), [architecture contracts](../../agent-guides/architecture.md), [runtime security](../../agent-guides/runtime-data.md), [applications](../../agent-guides/applications.md), and [verification](../../agent-guides/verification.md).
-- [Target health model](../../design/health-model.md) and [current runtime](../../design/runtime.md).
-- OuraApp `core/core/record/sync.py`, `core/link/oura_v2/api.py`, and collection/schema definitions. Reuse its resource classification, two-level pagination, per-resource progress, and seven-day overlap concepts. Do not copy its platform-shaped live JSON database or accumulation of all pages in memory.
-- [Official v2 documentation](https://cloud.ouraring.com/v2/docs) points to [OpenAPI 1.43](https://cloud.ouraring.com/v2/static/json/openapi-1.43.json). On 2026-12-09 the public bytes matched the repository snapshot SHA-256 `235e5f2f762756fc37ea24a894d184a4cdb92743c7d2b909b13ace924bd8a73d`; API version is 2.0. Keep the snapshot unchanged.
-- [Official authentication guidance](https://cloud.ouraring.com/docs/authentication) documents consent, required User-Agent, and single-use refresh tokens. [Modern discovery](https://moi.ouraring.com/oauth/v2/ext/oauth-anonymous/.well-known/openid-configuration) was read directly and advertises `extapi:` health scopes and the refresh-token grant.
+Encrypted raw archives remain acquisition evidence, not a third business model and not a substitute for the channel model. A record that cannot yet map to a unified entity must still be collected and persisted in the channel model.
 
-The official snapshot exposes date/date-time resource filters and `next_token`. It does not specify a universal maximum page size or universally clear date-end inclusivity. Twenty-one-day request slices are a conservative client default inherited from OuraApp, not an asserted platform limit. Use overlapping boundary requests and local filtering/deduplication to avoid depending on ambiguous inclusivity. Official rate-limit guidance uses `Retry-After` and per-token/per-application limits; do not hard-code a historical requests-per-minute claim.
+Decisions superseding the first proposal:
 
-## 2. Scope and alternatives
+- Do not preserve the current two-metric Observation implementation, old health interfaces, injected demo adapters, group-key scheme, or legacy health archive/schema compatibility as design constraints. Observation may remain a useful *new* scalar concept within the broader model; it is not the foundation to which everything must conform.
+- Do not require a migration of legacy synthetic Observation data. Do preserve existing Accounts, caller/owner semantics, Oura bindings and credentials. Never reset a runtime or discard data automatically. Unsupported old health state must fail explicitly and require a separately authorized cleanup/import decision; it must not block choosing the new model.
+- Replace the previous archive-to-candidate shortcut with archive → persisted channel revision → mapping → Merge → unified commit.
+- Pagination is serial at both levels: resource → time slice → API cursor page. No parallel page requests, resource fan-out, prefetch, or unbounded collection in memory.
 
-Recommended scope: all 19 ordinary usercollection resources in snapshot 1.43. Health resources receive public typed models; ring resources receive separate public device models. This scope is proposed, pending the user's resource-scope choice.
+The current implementation remains binding-only for Oura; this proposal does not change that fact. The repository's earlier target documents describe one persistent health model without a channel health store. This proposal explicitly supersedes those target provisions for the synchronization work; update the architecture/health-model documents and paired engineering guides together when this proposal is approved for implementation. Do not rewrite runtime capability claims before the code exists.
 
-Alternatives considered:
+References reviewed:
 
-1. Extend only scalar Observations: smaller initial change, but cannot represent sleep episodes, training sessions, assessments, or date semantics faithfully.
-2. Archive all resources with minimal mapping: preserves evidence, but does not deliver useful unified queries for most requested data.
-3. **Recommended: complete collection with explicit typed mapping coverage.** Implement the public entities needed by these resources; leave unknown upstream fields in archives and report their mapping status. Do not promise that every raw field already has a public business equivalent.
+- [Architecture contracts](../../agent-guides/architecture.md), [source integration](../../agent-guides/source-integration.md), [runtime security](../../agent-guides/runtime-data.md), [applications](../../agent-guides/applications.md), [verification](../../agent-guides/verification.md), [target health model](../../design/health-model.md), and [current runtime](../../design/runtime.md).
+- OuraApp `core/core/record/sync.py`, `core/core/record/model.py`, and `core/link/oura_v2/api.py`: independent channel records, resource selection, time slicing plus cursor pagination, per-resource progress, and seven-day overlap inform this design. Do not copy its accumulation of every page into one in-memory list.
+- [Oura v2 documentation](https://cloud.ouraring.com/v2/docs), [official OpenAPI 1.43](https://cloud.ouraring.com/v2/static/json/openapi-1.43.json), [authentication](https://cloud.ouraring.com/docs/authentication), and [modern discovery](https://moi.ouraring.com/oauth/v2/ext/oauth-anonymous/.well-known/openid-configuration). On 2026-12-09 the public OpenAPI bytes matched the repository SHA-256 `235e5f2f762756fc37ea24a894d184a4cdb92743c7d2b909b13ace924bd8a73d`; API version is 2.0. Keep original snapshots unchanged.
+- [WHOOP snapshot notes](../../whoop-api/README.md) and official [Sleep](https://developer.whoop.com/docs/developing/user-data/sleep/), [Recovery](https://developer.whoop.com/docs/developing/user-data/recovery/), [Cycle](https://developer.whoop.com/docs/developing/user-data/cycle/), and [Workout](https://developer.whoop.com/docs/developing/user-data/workout/) models. These distinguish physiological cycles, event relationships, score states, and source timestamps/units.
+- Apple Health design uses HealthKit's documented structures as the reference, not an assumed cloud REST API: [data types](https://developer.apple.com/documentation/healthkit/data-types.md), [sample producer information](https://developer.apple.com/documentation/healthkit/hksourcerevision.md), [sleep categories](https://developer.apple.com/documentation/healthkit/hkcategoryvaluesleepanalysis.md), [HRV SDNN](https://developer.apple.com/documentation/healthkit/hkquantitytypeidentifier/heartratevariabilitysdnn.md), and [anchored additions/deletions](https://developer.apple.com/documentation/healthkit/hkanchoredobjectquery.md), read on 2026-12-09. An Apple connector's future transport (device bridge or export import) requires its own design.
 
-This round does not implement WHOOP, webhooks, scheduled synchronization, cross-source fuzzy event matching, manual event merging, reports for every new entity, historical mapper upgrades, or consumer SKILL changes. Real account authorization, refresh, and health collection are not development/test actions; they require separate explicit user authorization.
+## 2. Scope and architectural boundaries
 
-## 3. Responsibilities and public contracts
+Collect all 19 ordinary Oura usercollection resources in snapshot 1.43, subject to actual consent and platform availability. Complete collection means every returned record and field, including nested series, contributor scores, personal metadata and device configuration, reaches the channel model with original values and field presence. It does not promise unavailable/unconsented data, deleted history the API cannot return, or HealthKit/WHOOP collection this round.
 
-Language defines validated public entities, resource-selection and window types, field states, and synchronization results. Engine plans requests, records per-resource progress, invokes Link, applies Merge results, and owns commit/recovery. Only Oura Link owns scopes, token refresh, HTTP, pagination, source identities, and raw mapping. Applications call ToolChain; they never read adapter stores or pass access tokens.
+| Component | Responsibility |
+| --- | --- |
+| Language | Unified health/device entities, units, field states, channel revision references, synchronization contracts and validation |
+| Oura Link | Private Oura models/store, credentials, refresh, HTTP, exact-byte archives, serial collection, channel persistence and channel-to-unified mapping |
+| Engine | Plans/scopes runs, invokes Link stages, prepares cross-source candidates, invokes Merge, commits unified data and reconciles progress/recovery |
+| Merge | Matches and selects compatible unified candidates; returns proposals; never reads channel databases or platform credentials |
+| ToolChain | Public synchronization, query, explanation and recovery operations |
+| Applications | CLI, analysis and reports through ToolChain; no direct channel SQL, adapter calls or platform-shaped report logic |
 
-Proposed public calls:
+Oura typed models belong under `core/adapters/link/oura/`; channel stores live under `data/providers/oura/` outside source. Later WHOOP and Apple Health adapters own their own equivalent models/stores. Channel-specific payloads do not become a second public application health API. A future channel diagnostic/export must use an explicit scoped ToolChain operation rather than leaking private storage into applications.
+
+A versioned Link contract exposes distinct collection/persistence and mapping stages. Engine receives immutable channel revision references, not Oura health payloads for direct parsing. No optional compatibility path for old `fetch()/normalize()` behavior is required; adapters, assembly validation and tests can move to the new contract together. Link and Merge remain independently assembled trusted Python components.
+
+The following remain outside this round: WHOOP/Apple connectors, webhooks, scheduling, manual event merge/split, full fuzzy cross-source event matching, new reports for every entity, and SKILL work. Model relationships, source identity and provenance must support those future integrations without importing their SDKs or creating placeholder adapters now.
+
+## 3. Required processing chain
+
+```mermaid
+flowchart TD
+    CLI[CLI / script] --> OPS[ToolChain sync]
+    OPS --> ENGINE[Engine run planner]
+    ENGINE --> FETCH[Link: fetch one page]
+    FETCH --> ARCHIVE[Persist encrypted exact raw evidence]
+    ARCHIVE --> CHANNEL[Transaction: Oura records and revisions<br/>page receipt and mapping outbox]
+    CHANNEL --> MAP[Link: read committed revisions and map]
+    MAP --> MERGE[Merge unified candidates]
+    MERGE --> UNIFIED[Transaction: unified records and lineage<br/>projected source heads and integration receipt]
+    UNIFIED --> ACK[Acknowledge outbox and release page memory]
+    ACK --> MORE{More pages or slices?}
+    MORE -->|Yes, serially| FETCH
+    MORE -->|No| RESULT[Resource and run results]
+```
+
+Mapping must read **committed** channel revisions. It cannot consume a network-only DTO while separately promising to save it later. Collection success is durable independently of integration success. If mapping/Merge/commit fails, retain the channel data and pending work, mark integration failed/pending, and continue subsequent serial collection within configured budgets. Release each page before the next request. The outbox resides on disk, so an integration backlog does not become an in-memory queue.
+
+The encrypted archive envelope retains resource and schema identity, owner/connection, operation/slice/page identity, logical and transport windows, acquisition sequence, fetched time and exact raw-byte hash, so orphan evidence can reconstruct channel work. Request context excludes authentication headers, tokens, cookies and secrets. Pagination completion is verified from the archived response and persisted page receipts, never guessed from missing files.
+
+No distributed transaction across the channel store and core store is assumed. Correctness comes from channel transactions, durable revision references/outbox, idempotent core receipts, and reconciliation, described in section 9.
+
+## 4. Persistent Oura channel model
+
+### 4.1 Record envelope and typed resource payloads
+
+Each source object has a `ChannelRecordKey(source, account_id, connection_id, resource, upstream_id)`. A revision contains:
+
+```text
+ChannelRecordRevision
+  key, channel_revision, channel_schema_version
+  acquisition_sequence, upstream_updated_at?, revision_basis
+  payload: typed platform resource model
+  field_presence: present | explicit_null | absent (including nested paths)
+  payload_fingerprint, lifecycle: active | deleted
+  archive_id, raw_payload_hash, raw_json_pointer
+  first_seen_at, fetched_at
+  original_event_times?, original_reporting_date?, original_offsets?
+  origin: platform object / producer / device / imported-source identifiers
+```
+
+Use one typed Oura payload per resource with original field names, values, units, nested structures, IDs and source relationships. Validate shape separately from unified semantic interpretation. For example, persist a newly observed sleep-stage encoding even when its unified decoder is not available. Preserve unknown additive fields in the channel payload's explicitly private extension area and raw archive; classify/report their unified mapping coverage. This extension area is allowed in the channel model, not as an untyped escape hatch in public unified entities.
+
+Store the full resource response rather than requesting reduced `fields`. Do not remove email, ring IDs, firmware, contributor scores or other non-health fields from the channel copy; unified mapping can deliberately exclude them. Preserve unknown enum values instead of dropping the entire record. Invalid required record identity or structurally unusable records retain raw evidence and fail the page's channel commit rather than silently counting as complete.
+
+For id-less samples, use a resource-specific natural key: heart-rate timestamp plus source context, and battery timestamp plus device context when provided. Exact duplicate objects are idempotent. Different objects with the same key in one acquisition cause a conflict, never an arbitrary last-row-wins replacement. WHOOP/Apple source IDs are future opaque keys, not assumed to share Oura's ID format.
+
+### 4.2 Store, versions and durable change feed
+
+Use an independent Oura health SQLite store, separate from `auth.sqlite3`. Logical tables include resource current heads, immutable changed record revisions, acquisition/page receipts, resource coverage and a mapping outbox. Separate typed payload/schema decoders by resource; common envelope storage is acceptable and does not mean one generic unvalidated JSON model.
+
+Encrypt channel health payloads using the connection's system-keyring-backed key; use private file permissions. Minimal owner/connection/resource/time indexing and job metadata may remain plaintext, as in the core store, and that exposure must be documented. Raw archives remain encrypted. Never use demo file keys for Oura.
+
+A changed payload or explicit tombstone creates a channel revision; identical content only records another acquisition observation/evidence reference. Allocate a durable monotonic acquisition sequence before issuing each page request; do not mistake it for an upstream revision. Oura collections do not generally expose a monotonic source version. Late replay of an older acquisition cannot overwrite a newer channel head. A new request can still receive stale data from Oura; acquisition ordering cannot detect that upstream behavior.
+
+Keep the immutable channel revisions needed by pending mapping, committed lineage, and retained historical projection receipts. Do not delete them while referenced. Retention/compaction must become an explicit later operation; it cannot be an incidental overwrite during sync. Mapping upgrades can read stored channel state without fetching Oura again; archival replay remains available to rebuild the channel model itself.
+
+Every successful page transaction atomically persists its records/revisions, evidence links, receipt and outbox entries. Unchanged objects already integrated under the active mapper do not generate unnecessary mapping work. A new mapper version explicitly schedules relevant channel heads for remapping.
+
+## 5. Unified health model for three platforms
+
+### 5.1 Public envelope and semantics
+
+Define new entities without preserving the current Observation schema. Every unified record has Owner, stable ID, entity type/schema version, revision/lifecycle, actual optional event interval, optional source reporting date/timezone/offset, processing state, validated payload, per-field states and lineage. Reporting dates are not invented UTC instants. Open cycles and rest periods permit a missing end. Relationships refer to stable entities or explicit unresolved source references; late-arriving linked records must not require fabricated values.
+
+A scalar measurement carries metric code, numeric value, unit, measurement method, aggregation kind (point/mean/minimum/maximum/interval sum), context, and its time support. Category intervals and sequences have dedicated types; they are not numeric scores. Cumulative samples are distinct from instantaneous quantities and day summaries. Characteristics and effective-dated profile values remain distinct from measured samples.
+
+Use seconds, meters, kilograms, kcal, bpm, milliseconds for HRV, degrees Celsius and ratios 0–1 where appropriate. Preserve original units in lineage. Signed values are valid for temperature deviation and applicable deltas; zero is a present value. Finite numeric/range validation is metric-specific, not a global nonnegative rule. Native score scales and categories retain their platform semantics.
+
+Field states distinguish `present`, `not_reported`, `explicit_null`, `not_authorized`, `not_supported`, `pending`, `unscorable`, `invalid`, `not_applicable`, and `conflict`. Future Apple read-permission restrictions must not be inferred from empty query results; preserve unknown access/coverage state when authorization cannot be determined. Field absence in a source patch must not clear a previously known value. Source resource contracts distinguish full objects from patches; the Oura collector requests complete objects and retains presence/null distinctions.
+
+### 5.2 Entity families and platform coverage
+
+| Unified entity | Oura design input | WHOOP design input | Apple Health / HealthKit design input |
+| --- | --- | --- | --- |
+| HealthProfile and effective-dated characteristics | Personal age/sex and reported height/weight | Profile/body measurements | Characteristics and height/body-mass samples; an actual supplied birth date is distinct from reported age |
+| Observation | Heart rate, sleep physiology, SpO2, temperature deviation, VO2max, cardiovascular age | Resting HR, RMSSD, respiratory rate, SpO2, absolute skin temperature | Quantity samples including HR, resting HR, SDNN, respiratory rate, oxygen saturation, body mass and temperature |
+| CategoryEvent / CategoryInterval | Tags and classifications where appropriate | Activity/assessment categories | Category samples, including sleep states and mindfulness; future symptoms fit the type pattern |
+| SleepEpisode and SleepStageInterval | Main sleep/naps, durations and staged signals | Sleep/naps, stages and no-data duration | In-bed and sleep-stage category intervals; an episode can be derived with explicit grouping provenance |
+| SleepAssessment | Oura score, efficiency and contributors | Sleep performance, consistency, efficiency and scoring state | Derived assessments only when an explicit algorithm exists; no invented native score |
+| WorkoutSession and linked measurements | Workout intervals/activity/distance/kcal | Workout, sport, strain, heart-rate zones | Workout events/statistics, pause/resume or segments, and associated samples |
+| DailyActivity | Dated steps, energy, activity times/score | Only explicit natural-day derivation; cycle totals stay in cycles | Activity summaries or explicitly derived daily totals under a timezone/aggregation policy |
+| PhysiologicalCycle | Optional relationship context; no forced synthetic cycle | Open/closed cycles, cycle strain/energy/step_count | Optional related context; calendar-day records are not forced into WHOOP cycles |
+| RecoveryAssessment | Readiness and contributors | Recovery tied to cycle and sleep; calibration and score state | No fabricated native recovery score; future explicit derivations have their own algorithm ID |
+| WellbeingAssessment | Stress and resilience categories/scores | Platform assessments if supplied | Relevant category/measurement evidence; no assumed equivalent Oura score |
+| MindfulnessSession | Session intervals, mood and linked signals | No invented counterpart | Mindfulness category intervals |
+| Annotation / RestPeriod / SleepRecommendation | Tags, rest mode, bedtime recommendations | Source-defined needs/annotations when available | Relevant category/metadata inputs or explicit derivations; no invented counterpart |
+| SignalSeries / SignalSample | HR/HRV, movement and stage sequences | Only signals actually exposed by future APIs | Irregular/regular quantity or categorical samples and series types |
+| MeasurementGroup and EntityRelation | Sleep/session grouping and linked evaluations | Cycle ↔ sleep ↔ recovery/workout links | Correlation/sample grouping and workout-associated samples |
+| DeviceSnapshot / DeviceObservation | Ring configuration/battery | Device metadata if exposed | Device and producer metadata; device facts remain outside physiological metrics |
+
+This is a model-coverage design, not a promise to implement every HealthKit data type or populate future-platform fields this round. Oura-required entities/fields are implemented first. Typed metric/category/relationship/series contracts leave room for future domains. ECG waveforms, routes and clinical documents need explicit specialized entities and a separate connector design; do not squeeze them into scalar payloads or build empty repositories for them now.
+
+### 5.3 Cross-platform distinctions that affect schema
+
+- **HRV:** Apple HealthKit documents SDNN; WHOOP supplies RMSSD. These have different metric/method identities. Oura HRV retains its documented method or an explicit source-method unknown state; never substitute or average these merely because all use milliseconds.
+- **Sleep:** retain in-bed, awake, asleep-unspecified, source-defined light/core, deep, REM and unknown/no-data distinctions. Preserve the original source category/method. Apple in-bed intervals overlap stage intervals; they must not be added together as sleep duration. A proposed light/core correspondence is a versioned mapping, not a claim of identical algorithms. Stage totals and episode time form a consistency group.
+- **Calendar versus cycle:** a WHOOP cycle can cross natural days and remain open. Its steps/strain/energy remain associated with that cycle; never label cycle totals as midnight-to-midnight daily totals.
+- **Energy:** retain active/basal/total and workout/cycle/day context. WHOOP kJ converts to kcal by dividing by 4.184 with lineage; overlapping imported samples must not be summed across channels.
+- **Scores and states:** Oura readiness/sleep scores and WHOOP recovery/performance/strain retain distinct fields/scales. WHOOP pending/unscorable states cannot become zeros; Apple has no assumed equivalent readiness score.
+- **Origin and duplicate imports:** Apple Health is an aggregation channel and may contain Oura/WHOOP-written records. Record both acquisition channel and original producing app/device/source identity, plus external/sync IDs where supplied. Apple producer software version is not a monotonic measurement revision. Prefer verified shared upstream/origin IDs for duplicate linkage; ambiguous similar records remain separate and flagged. Do not count imported copies as independent physiological evidence.
+- **Relationships:** preserve cycle/sleep/recovery links, workout-associated measures, and correlation groups rather than flattening everything by date. Relationships can resolve after the related record arrives.
+
+### 5.4 Integration and provenance
+
+The unified model is the result of per-channel mapping followed by Merge, even when only Oura is enabled. Merge inputs are persisted projected candidates from relevant committed channel revisions, not just the latest network page. Same-source stable object IDs preserve event IDs through corrected times; one-to-many mapping uses stable semantic child paths.
+
+First match entities using verified identity/relationship evidence, then select compatible fields/consistency groups. Do not automatically fuzzy-merge distinct workouts or naps. Future cross-platform matching has versioned policies; uncertain matches remain independent. Source-specific scores can coexist in one assessment context without overwriting one another. Never sum duplicate steps, energy, sleep durations or strain across channels. Aggregations first choose compatible source coverage; ambiguous imported copies stay visible as records but cannot silently increase a combined total. Return unresolved coverage when a safe selection is impossible.
+
+Per-field lineage includes channel/source/producer, connection/resource/upstream ID, immutable channel revision, archive/hash/path, source and model versions, mapper/transformation version, Merge/policy version and selection reason. A numeric conversion or derived sleep total records its formula and all contributing revision references. Selection must use compatible method/context/time semantics, not a single platform-wide precedence alone.
+
+New full-object revisions that remove a previously mapped child require explicit projection withdrawals in the same integration transaction. This withdraws an old derived candidate, not proof that the upstream object was deleted. Empty pages/objects absent from a range never imply upstream deletion. Apply actual tombstones only from documented deletion evidence; the future Apple anchor protocol can carry explicit deletions, but Oura collection emptiness cannot.
+
+## 6. Complete Oura collection and unified mapping inventory
+
+All columns below imply complete typed **channel** persistence first. Unsupported unified interpretations do not reduce collection completeness.
+
+| Oura resource | Channel payload | Main unified projections |
+| --- | --- | --- |
+| daily_activity | All activity fields, contributors, MET/class series, source date/timestamp and goals | DailyActivity, documented series and activity assessment fields |
+| daily_sleep | Score, contributors, date/timestamp | SleepAssessment |
+| sleep | Full sleep object, physiology, nested readiness, movement/stages/series and ring/algorithm metadata | SleepEpisode, SleepStageInterval, SleepAssessment, physiological Observations and series |
+| daily_readiness | Full readiness, contributors and temperature fields | RecoveryAssessment and temperature-deviation Observations |
+| heartrate | Timestamp/unix timestamp, bpm, source | Heart-rate Observations/series with actual context; never automatically resting heart rate |
+| daily_spo2 | SpO2 aggregate, disturbance index and source date | SpO2 Observation and documented breathing assessment |
+| daily_cardiovascular_age | Age, pulse-wave velocity and source date | Cardiovascular-age and velocity Observations with verified units |
+| vO2_max | Full VO2 record/date/timestamp | VO2max Observation |
+| workout | Activity, time, kcal, distance, intensity/label/source | WorkoutSession and measurements |
+| daily_stress | Category and stress/recovery durations | WellbeingAssessment |
+| daily_resilience | Category and all contributors | WellbeingAssessment |
+| session | Type, mood, intervals, HR/HRV/motion series | MindfulnessSession, linked Observations/series |
+| tag, enhanced_tag | Full codes/text/comments/custom names and dates/times | Annotation with original labels preserved |
+| rest_mode_period | Full period and nested episodes, dates/times and tags | RestPeriod and documented related events |
+| sleep_time | Status, recommendation and date-relative optimal window | SleepRecommendation |
+| personal_info | Full personal response including email and platform ID | HealthProfile; email/platform account identity remain channel metadata |
+| ring_configuration | Full configuration, source ID/setup time and firmware/hardware | DeviceSnapshot |
+| ring_battery_level | Timestamp, charging/context and level | DeviceObservation |
+
+Deliver a field-by-field mapping inventory generated/reviewed against the preserved Oura schema. Every known field is classified as unified-mapped, channel-only with a semantic reason, or non-health metadata. Unknown new fields stay in channel storage and archives. Unclear signal encodings remain channel-only until their decoder is verified; no incomplete collection or fictitious normalized values. Private source model parsing and public mapping versions are separate.
+
+## 7. Windows, resource selection and synchronization modes
+
+Public requests select owner/connection, mode, nonempty `items`, DateRange or TimeRange, and optional timezone/overlap. Omitted `items` selects all 19 registered Oura resources; unknown names and incompatible combinations fail before network access. Expose supported resource/window/mapping capabilities through `sources()`.
 
 ```python
 ops.sync.run(account_id='self', connection_id=connection_id,
@@ -46,159 +205,107 @@ ops.sync.run(account_id='self', connection_id=connection_id,
              mode='incremental', items=('sleep',), overlap_days=7)
 ```
 
-`items` is a nonempty validated resource list; omission selects the source's advertised default list (all 19 registered resources for Oura). Duplicates normalize once. Unknown names and incompatible options fail before network access. Existing synthetic range calls retain their behavior and do not acquire fictitious Oura capabilities. `sources()` advertises selectable items, window kinds, mapping status, supported modes, and defaults.
+Public intervals are `[start,end)`. DateRange filters reporting dates using Oura `day` or a resource's documented equivalent; retain actual event timestamps separately. TimeRange requires timezone-aware instants. Mixed selections that include reporting-date resources require DateRange, avoiding invented timestamp semantics for daily scores. For DateRange sample/event boundaries use an explicit timezone, default UTC, persisted in the plan. Preserve source offsets without inventing an IANA timezone.
 
-Preserve the existing SourceAdapter contract for synthetic and injected third-party components. Add an optional, validated synchronization capability for selection/planning and resource-level fetch. Do not change every existing `fetch(connection, window)` implementation to accept unsupported arguments. New public type fields have compatible defaults; existing Observation constructors, tests, injected merge adapters, and archived demo batches remain readable.
+CLI date ends are inclusive and convert to exclusive next day; timestamp ends remain exclusive. Reject mixed date/timestamp arguments. For date-filtered event resources, record their source selection semantics, preserve complete returned objects, and apply the request's documented selection rule. Expanding transport boundaries must not truncate nested samples or remove source fields during channel persistence. Unified query filters are separate from collection membership.
 
-Generalize Engine candidate/merge handling to typed health/device payloads and explicit entity types. Keep the legacy Observation candidate entry path compatible. New merge components are explicitly assembled in `adapters/plugins.py`. Queries decode validated Language types rather than returning arbitrary dictionaries. `health.query(entity=...)` supports the added health entities; device queries use a distinct public operation. Default Observation queries and the resting-heart-rate analyzer retain their current meaning. Extend `health.explain` to find all supported health entity types.
-
-## 4. Time and mode semantics
-
-Public windows are half-open `[start, end)`. Add `DateRange` for reporting dates alongside existing timezone-aware `TimeRange`.
-
-- A date-only request filters dated resources using the original Oura `day` or documented equivalent. It must not invent an event timestamp at midnight UTC.
-- Timestamp requests retain exact instants, normalize to UTC, and require offsets. Timestamp-only selections can use TimeRange. A mixed request including reporting-date resources requires DateRange; reject an ambiguous mixed instant request with guidance.
-- For a DateRange, fetching sample/event resources derives instant boundaries using an explicit request timezone, default UTC. Persist that choice. Preserve source offsets separately; never infer an IANA timezone from an offset.
-- CLI date `--end` is inclusive and converts to the public exclusive next day. CLI timestamp `--end` is exclusive. Help and result metadata state both requested and effective boundaries. Reject mixed date/timestamp inputs.
-- `personal_info` and `ring_configuration` are current snapshots without historical filters. Fetch them once per run, label their snapshot semantics, and never claim historical coverage for them.
-
-Modes compose one range planner:
-
-| Mode | Start | End | Behavior |
+| Mode | Start | End | Meaning |
 | --- | --- | --- | --- |
-| range | Required | Required | Fetch only selected resources/windows |
-| full | Required historical start | Optional | Backfill selected resources through captured latest time/day; no invented beginning-of-history date |
-| incremental | Per-resource checkpoint | Optional | Revisit checkpoint minus overlap, then fetch through latest |
+| range | Required | Required | Collect selected windows, persist channel models, then integrate |
+| full | Required historical start | Optional, latest by default | Backfill through a single captured latest boundary; no guessed beginning-of-history date |
+| incremental | Per-resource durable acquisition checkpoint | Optional, latest by default | Collect checkpoint minus lookback through captured latest and drain pending integration |
 
-Capture the latest boundary once when planning a run. Date resources include the current reporting day; timestamp resources stop at the captured current instant. A current day's response is provisional and may change. A checkpoint means successfully checked coverage, not a promise of final scores, source completeness, or that the user's ring has uploaded all data.
+Capture latest once per run. Date resources include the current reporting day, whose results remain provisional; timestamp resources stop at that captured instant. Current snapshots (`personal_info`, `ring_configuration`) fetch once per run, ignore historical filters explicitly, and claim no historical coverage.
 
-Incremental requires a successful initial range/full baseline for every selected ranged resource. If any baseline is absent, reject planning before network access and identify the missing resources. Each resource retains its own start/checkpoint; do not collapse resources to the maximum global timestamp. Snapshot resources need no historical baseline and refresh once per run.
+Ranged incremental synchronization requires an initial successful channel collection baseline for each selected resource. Missing baselines fail planning with named resources; snapshot resources need none. Track successful collection intervals and contiguous checked-through boundaries per owner/connection/resource/window-kind/timezone. Disjoint future ranges do not leap over a failed gap. Empty successful slices count as checked, but never prove final source completeness. Default overlap is seven days, a nonnegative integer; older corrections need explicit range/full backfill.
 
-Track successful coverage intervals, including empty successful windows. Maintain a baseline floor and contiguous checked-through boundary per owner/connection/resource/window-kind/timezone. A later disjoint range cannot leap over a failed gap. Default overlap is seven days and must be a nonnegative integer. Older corrections outside that lookback require an explicit range/full refresh; this limitation appears in help and runtime documentation. Reject future boundaries for modes advertised as through-latest, and reject ends before a resource's planned start.
+**Two progress values are essential:** `collected_through` advances only after complete channel page/slice persistence; `integrated_through` advances only after all corresponding projections are committed. They can differ. Incremental collection can move from its durable channel checkpoint while older pending projections are recovered from stored revisions. Never claim unified freshness from collection progress alone; no global maximum across resources. Date/timestamp results identify their boundary kind. Queries return pending integration and coverage/freshness independently. Integrated coverage means all projections supported by the active mapper are complete; it does not mean every channel field has a unified equivalent. Channel-only/unsupported field coverage remains explicit even after a successful integration.
 
-## 5. Pagination, requests, and bounded retries
+## 8. Strictly serial automatic pagination and bounded work
 
-Oura Link keeps a static resource registry with endpoint, response shape, date/datetime/snapshot category, consent family, and mapper version. Resource names are allowlisted, never interpolated from arbitrary input.
+Pagination serves both platform per-request limits and bounded latency/memory. A date slice alone does not guarantee a small response, and an API cursor alone does not prevent a very large historical query. Use both as supported by each resource.
 
-For each selected ranged resource:
+The execution order is fixed: iterate resources in registry order, iterate time slices, then consume each slice's cursor pages **one at a time**. Only one Oura data request and one page's decode/persist/map work may be active for the run. Do not create async page tasks, parallel resource requests, or prefetch the next page while mapping. A per-connection run lease prevents overlapping runs from creating concurrent data fetches for that connection; refresh is serialized within it. Other owners can be handled by separate explicit runs without changing this run's serial pipeline.
 
-1. Lazily split the logical window into at most 21-day date slices or equivalent instant slices. Keep at most one response page and its mapped candidates in memory for collection.
-2. Fetch each slice using its resource-specific filter names. Request the shared end boundary conservatively; locally filter to the desired half-open interval and deduplicate repeated boundary records. Preserve request context for replay.
-3. Follow every `next_token` until missing/null/empty, retaining the original filters on every request. Never follow an upstream-provided URL. Reject malformed or repeated nonempty tokens, including multi-token cycles; allow empty pages that still have a valid next token.
-4. Archive each successful raw response before parsing/mapping can expose candidates. A malformed successful response remains recoverable diagnostic evidence and cannot count as a completed page.
-5. Register/apply each archived page. Only mark a slice complete after its terminal page was observed and every page applied successfully.
+Default maximum date slice is 21 days (a conservative OuraApp-derived client policy, not an asserted platform maximum). Use one-day slices for dense datetime sample resources (`heartrate`, `ring_battery_level`). Retain per-resource smaller limits in the registry where official evidence requires them. Snapshot resources still follow cursor pagination if offered. Never invent a `limit`/page-size argument absent from the endpoint schema; use supported limits if a future resource provides them.
 
-No configurable page-size parameter is invented for endpoints lacking one. A default limit of 10,000 pages per resource slice prevents endless chains of distinct cursors and returns an explicit incomplete-resource error. A default 16 MiB response byte budget fails explicitly instead of silently truncating; oversized bytes never yield a successful page receipt. The collection transport must be separate from the current OAuth helper's one-megabyte JSON parser, which discards exact raw bytes.
+For each page:
 
-Set User-Agent from application version. Do not forward bearer headers through redirects. Keep tokens, cursor values, response bodies, personal values, and credential-bearing URLs out of normal logs/results. Safe progress contains resource, slice/page counts, counts of mapped entities, and status only.
+1. Build an allowlisted endpoint with resource-specific date/datetime filters; allocate acquisition identity before the request.
+2. Read at most a 16 MiB page budget with a 30-second total request/read deadline (not merely an idle socket timeout), preserving exact response bytes. No redirects with bearer credentials. Incomplete/truncated bodies never count as successful pages.
+3. Persist the encrypted exact-byte archive before business parsing. Parse one bounded page, commit its complete channel records plus receipt/outbox, then run mapping/integration over bounded revision chunks.
+4. Record success or durable integration failure, release response/decoded structures, and only then issue the next page. Mapping failures retain a disk backlog and do not require keeping earlier pages in memory.
+5. Continue until the API reports no next token; only then complete the slice. Retain original filters on every cursor request. Reject malformed/repeating/cyclic tokens, including cycles separated by empty pages; an empty page with a fresh token is not terminal. Do not follow arbitrary next-page URLs.
 
-Retry idempotent GETs for transient network failures, 429, and retryable 5xx with at most three attempts per GET and a total retry-sleep budget of 30 seconds per resource run. Prefer safe parsed `Retry-After`/reset headers and stop with a retryable result when the required delay exceeds budget. Inject clock/sleep/transport for deterministic tests. A malformed 200 response is a mapping/protocol error, not an endlessly retried empty result. Treat 401 as expired/invalid credentials and 403 as unavailable permission/subscription; do not mislabel every 403 as missing scope.
+A cursor chain has a 10,000-page budget per resource slice. Track cursor fingerprints in durable slice bookkeeping rather than an ever-growing in-memory set; cursors are not logged. Use sequential read/keyset chunks from the channel store and bounded signal sample chunks. No `list(all_pages)`, whole-window dictionary, full-dataset remapping, or all-owner candidate load on each page. Memory is bounded by a page, an integration chunk and the affected group, not run length. Large entity series are stored separately and referenced by ID.
 
-## 6. Typed entities and mapping matrix
+When a request times out or exceeds the page-byte budget, abandon that incomplete cursor chain and bisect the logical date/instant slice serially: date slices to at least one day; datetime slices to at least one minute. Previously committed pages remain valid and retries deduplicate their objects. Restart each smaller child without a stale parent cursor. Child completion replaces the unfinished parent's coverage, without treating a partially collected parent as complete. If even the minimum slice/snapshot page is too large, return an explicit recoverable size/timeout failure; do not silently truncate. This bounds retries without promising to fix platform responses that cannot be partitioned further.
 
-Follow the existing target health-model names and unit conventions. Add only fields with identified upstream semantics. Keep platform-specific algorithm scores explicitly prefixed; a readiness contributor named `resting_heart_rate` is a score and must never become a bpm Observation.
+Retry idempotent GETs for transient network/429/5xx failures up to three attempts, with at most 30 seconds of retry-sleep budget per resource run. Respect safe Retry-After/reset headers; stop retryably if the required delay exceeds budget. Inject transport/time/sleep for tests. Bisection and retries share the same three-attempt-per-window failure budget and a maximum split depth of 16; they cannot form an unbounded retry tree. Malformed completed 200 bodies are archived and fail parsing, not endlessly retried as empty data. 403 may mean permission or subscription, so do not label every 403 as missing consent.
 
-| Oura resource | Public entity/mapping |
-| --- | --- |
-| daily_activity | DailyActivity: reporting date, steps, activity/total kcal, documented activity durations, Oura activity score and contributors |
-| daily_sleep | SleepAssessment: reporting date, Oura sleep score and contributors |
-| sleep | SleepEpisode, associated SleepAssessment, physiological Observations, and documented SignalSeries/SignalSample fields |
-| daily_readiness | RecoveryAssessment: Oura readiness score/contributors; separate temperature-deviation Observations |
-| heartrate | Heart-rate Observations with sample context/source method; never automatically resting heart rate |
-| daily_spo2 | SpO2 Observation (ratio, upstream percent divided by 100), breathing-disturbance assessment field |
-| daily_cardiovascular_age | Cardiovascular-age and pulse-wave-velocity Observations with explicitly documented units |
-| vO2_max | VO2max Observation with documented unit and source reporting date |
-| workout | WorkoutSession: time interval, activity, kcal, meters, source intensity/label |
-| daily_stress | WellbeingAssessment: Oura daily category, high-stress and high-recovery durations |
-| daily_resilience | WellbeingAssessment: Oura resilience level and contributor scores |
-| session | MindfulnessSession and documented heart-rate/HRV/motion series |
-| tag, enhanced_tag | Annotation with original tag code/text, dates, actual event times, and optional end |
-| rest_mode_period | RestPeriod with source dates/times, open end, and documented episode details |
-| sleep_time | SleepRecommendation with source status, recommendation and date-relative optimal window |
-| personal_info | HealthProfile snapshot: reported age, height, weight, biological sex; omit email from live health profile and never infer birth date |
-| ring_configuration | DeviceSnapshot, including device identity and documented configuration fields |
-| ring_battery_level | DeviceObservation: level/charging/context; never a physiological Observation |
+Collection and mapping are serial but must not hold the runtime writer lock during HTTP or backoff. Lock only lease/state decisions, archive publication, credential rotation and transactions; recheck owner, connection generation/status and acquisition order before publishing late responses. Build Merge input from affected groups outside long SQLite write transactions, then validate its captured baseline before commit. Purge/cancel fences prevent an in-flight response or a queued projection from restoring removed data.
 
-Sleep physiology uses distinct metrics for sleep mean heart rate, sleep minimum heart rate, HRV, and respiratory rate. Oura HRV is not asserted interchangeable with another platform's RMSSD without confirmed measurement semantics. Scalar measures retain source context, date, and offset. Classify every known upstream field in a mapper coverage table as mapped, archived-only with a stated reason, or non-health metadata. Unknown fields remain archived and contribute only safe unmapped-field counts.
+## 9. Transactions, recovery, identity and deletion
 
-Nested arrays are not copied into a platform-shaped `extra` dictionary. Implement typed series for documented time axes, intervals and categorical sleep stages, retaining missing samples and quality. Invalid required identity/time makes that page fail; do not silently skip it and advance coverage. Unsupported/ambiguous signal encodings remain explicitly archived-only until their decoding semantics are confirmed. This classification must be visible in resource descriptions and delivery notes.
+Use two local transactional boundaries:
 
-Field states distinguish missing, explicit null, zero, pending, unscorable, invalid, not-supported, and unauthorized. Optional fields have explicit states; do not turn null into zero. Record-level absence due to 403 belongs in resource coverage, not a fabricated record. Each mapped field records archive identity/hash, JSON pointer, mapper version, and transformation (including identity). Core data stores only typed mapped payloads and evidence references, not duplicate raw responses.
+- **Channel transaction:** record revisions/current heads + page receipt + acquired coverage updates + mapping outbox entries commit together after archive persistence. A failed parse/commit cannot advance collection. A complete slice requires terminal-page evidence and all page receipts, including empty pages.
+- **Unified transaction:** projected candidate changes/withdrawals + integrated source-head references + Merge results + field lineage + integration receipt commit together. A mapping/Merge/core failure cannot advance integrated coverage or replace previously integrated heads. Channel data already committed remains intact.
 
-## 7. Identity, updates, and Merge
+Use a unique projection receipt based on channel, owner, connection, record key, immutable channel revision and mapper version; batching can add a manifest of those keys. After the core commit, acknowledge the outbox separately. If the process dies between commit and acknowledgment, replay finds the core receipt and acknowledges without duplicating entities. If the channel commit succeeds before Engine learns of it, the outbox exposes the work. No cross-database atomicity is claimed.
 
-Source keys include connection, resource, upstream object ID, and a stable child path for one-to-many mappings. Heart-rate rows without IDs use timestamp plus documented source context; battery rows use timestamp and their device context when available. Same-key conflicting duplicates within one acquisition are explicit conflicts; exact repeats are idempotent.
+The channel revision referenced by pending work is immutable. Mapping does not accidentally read whichever mutable channel head is newest. A projection order check prevents older revisions from replacing newer integrated heads; safely superseded work receives an explicit receipt/disposition. A repeated identical upstream object does not change its semantic channel revision or unified data revision merely because archive IDs changed. Cross-channel Merge uses latest **integrated** candidate states, never silently incorporates a newer uncommitted mapping.
 
-Oura collection documents generally lack a monotonic upstream revision. Do not pretend a fetch timestamp is a platform revision. Persist an owner/connection-scoped monotonic acquisition sequence in archived request context before issuing the fetch. Use that sequence as local observation order, with a documented `revision_basis=acquisition` in lineage. Replay retains the archived order; an older archive cannot replace a newer acquisition. A new acquisition may update a stable source object; unchanged content leaves live entity revisions unchanged. This cannot detect Oura itself returning stale content in a later request, which is a stated limitation.
+Recovery is local-first: scan orphan archives and register/ingest independently valid pages; read channel outboxes and replay pending projections; acknowledge already integrated work; reconcile both coverage values from receipts. Mapping recovery does not call the platform or require a usable access token. A broken archive-to-channel conversion remains a collection-stage error; a broken mapper leaves queryable channel data but unchanged unified results. An interrupted cursor chain cannot infer completion from missing pages; resume by refetching its unfinished logical slice, unless a resource contract explicitly guarantees reusable cursors.
 
-Event entities use stable source identity for grouping in this round, so a corrected start/end does not create a new event ID. Date assessments use date plus assessment kind and compatible date/timezone semantics. Observation metrics retain their existing semantic grouping. Distinct naps/workouts and unrelated scores remain separate. Cross-source event matching is deferred; generic merge selection must not collapse events merely because dates or boundaries coincide.
+All records, revisions, outboxes, manifests, receipts, leases, cursors, source heads and queries are owner/connection scoped. `self` remains the actor. A source object has stable channel identity; mapper child keys and unified group identity are independent of corrected event times and acquisition page boundaries.
 
-Apply Merge separately per entity type, using committed source heads plus incoming changes. Withdrawing a record in one entity type must not withdraw another type. Preserve stable IDs and existing synthetic group-key behavior. Empty collections and objects missing from a range response never imply deletion. Explicit documented deletion evidence can create tombstones; otherwise deletion discovery remains out of scope.
+Purge blocks collection/integration first, then removes relevant unified contributions and reintegrates surviving channels, and clears channel health rows/revisions/outboxes/checkpoints plus archives and registered outputs. Maintain a durable suppression fence until all cleanup stages finish. Authentication store/grant revocation remains a separate boundary. No deletion inferred from a partial range, empty page or missing object. The new health schema can replace legacy synthetic structures without a compatibility layer, but no default runtime reset, credential removal or silent data destruction is authorized.
 
-## 8. Archives, commits, checkpoints, and recovery
+## 10. Consent, token lifetime and CLI
 
-Extend encrypted archive envelopes with a versioned optional context containing operation/resource-job/slice IDs, resource, logical/slice windows, acquisition sequence, page ordinal, safe pagination-completion facts, and mapper version. Preserve exact raw bytes separately and keep `payload_hash` as their SHA-256. Context integrity is protected by authenticated encryption. Old context-free synthetic archives remain readable. Do not store Authorization headers or secrets in context.
+Keep default `oura bind` identity-only; add an explicit `--items` consent extension and include identity permission to verify the same platform user. Show requested categories in the user-controlled terminal. Match modern/legacy scopes and token endpoints using official evidence, retaining raw granted scopes and unknown scope state. Do not auto-open OAuth from a sync failure. Unavailable resources return classified per-resource results rather than fabricated empty health data.
 
-Add core bookkeeping for resource jobs/slices and successful coverage, and typed record storage metadata. Perform an explicit transactional schema migration from current schema 1, preserving Accounts, connections, source heads, old observations, and receipts; reject unknown schema versions safely. Oura's independent store handles its own compatible auth migration.
+Link handles access-token expiry and one-shot 401 refresh/retry. Refresh against the saved server pair, serialize per binding, durably mark the attempt, and atomically save the replacement access/refresh pair before use. Oura refresh tokens are single-use: ambiguous exchange outcome or a crash before replacement persistence requires reauthorization, not blind reuse. Credential refresh cannot publish plaintext secrets into channel records, archives, logs or results. Real authorization, refresh and health collection require separately authorized user execution; tests use synthetic platforms and temporary keys/stores.
 
-For each page, commit source heads, typed live records, field lineage, and its applied receipt atomically. For a slice, persist terminal-page evidence and all expected page references; advance coverage only once all receipts are applied. Record terminal completion even for an empty last page. Mapping, archive, or commit failure cannot advance the slice checkpoint. Independent completed slices/resources remain available and recoverable.
-
-Recovery scans archived evidence, registers orphan pages, skips applied receipts, applies compatible pending pages, and reconciles complete slices. It cannot infer end-of-pagination from a missing next page: completion requires explicit terminal evidence. A resource with an interrupted pagination chain can be fetched again for that slice using a new acquisition sequence; no reliance on long-lived cursor validity. Recovery does not need platform credentials for already archived evidence.
-
-Serialize planning/credential rotation/commits under the existing runtime writer lock. Move HTTP waits outside the lock; before applying responses recheck connection status, owner, run generation and acquisition ordering. A purge/cancel prevents a late response from repopulating data. Archive publication and purge must coordinate under the same lock so no orphan response is published after purge. Perform mapping and expensive Merge preparation outside SQLite write transactions, then validate the captured account/source-head revision before commit; recompute on a changed baseline.
-
-Purge additionally removes resource checkpoints, jobs' page bookkeeping, and device live records for that connection. It preserves the existing authorization/non-revocation boundary and never affects another owner. No new state resides in source, packages, or ordinary logs.
-
-## 9. Consent and token lifetime
-
-Keep default `oura bind` identity-only behavior. Add an explicit resource selection for extending health consent, e.g. `oura bind --items sleep,daily_activity,heartrate`. Always include the identity scope needed to verify the same platform user. Reauthorization must preserve connection identity and cannot change the owner. Show requested data categories in the user-controlled terminal; do not open the browser automatically from a synchronization failure.
-
-Translate logical scope families separately for modern and legacy servers, using discovery/official resource evidence. Do not infer endpoint authorization solely from scope names. Known missing granted scopes produce per-resource authorization results; absent granted-scope metadata remains unknown and the endpoint response determines availability. Never interpret an identity-only historical request as proof of health consent. Some newer device/heart-health resources may be unavailable under legacy applications; report resource-specific unsupported/authorization results instead of sending unverified new scopes to legacy servers.
-
-Synchronization includes automatic token refresh inside Link because long full runs and later incremental runs can outlive access tokens. Refresh only against the binding's saved server pair, with a small expiry margin. Persist the replacement access/refresh token pair atomically before using it. Serialize refresh per binding and avoid replaying an obsolete token. Record refresh-in-progress durably before the single-use exchange. If exchange outcome is ambiguous or the process stops before saving the rotated token, mark reauthorization required and never retry the consumed refresh token. Safe refresh failures do not expose token bodies and do not erase an existing usable grant without cause.
-
-A 401 may trigger at most one refresh and one retry of that GET. A 403 cannot trigger refresh loops or automatic reauthorization. Tests use temporary encrypted stores, injected keys and platform doubles; development never reads real tokens.
-
-## 10. CLI and outputs
-
-Use the existing installed `health-weave` console script. Add an `oura sync` wrapper that chooses the existing default caller without creating accounts, and delegates to the same ToolChain operation as generic `sync`. Generic sync gains mode/items options. Both distinguish caller and owner, reject demo keys for Oura, and return a nonzero exit for partial/failed jobs.
-
-Proposed user commands (CLI date ends include the named day):
+Use the existing installed `health-weave` console script with `oura sync` plus generic `sync` mode/items support. It selects the existing caller/default without creating accounts, preserves explicit owner selection, and rejects demo keys for Oura. Proposed commands, with inclusive CLI date ends:
 
 ```sh
 health-weave oura bind --account self --items daily_activity,sleep,heartrate
 health-weave oura sync --account self --mode range --start 2026-11-01 --end 2026-11-30 --items daily_activity,sleep,heartrate
 health-weave oura sync --account self --mode full --start 2020-01-01 --items sleep
 health-weave oura sync --account self --mode incremental --items sleep --overlap-days 7
-health-weave oura sync --account self --mode incremental
 ```
 
-The last command selects the advertised default resources and reports missing baselines explicitly. Provide resource discovery through `sources` and CLI help. Use English prompts/errors. Progress goes to stderr; stdout is one JSON document. Results include operation/caller/owner/connection IDs, mode, captured latest boundary, normalized requested/effective windows, and per-resource status/pages/received/mapped/unmapped counts/checkpoints/safe errors. No raw samples, credentials, raw exceptions, or pagination tokens appear in sync summaries.
+Results contain run/caller/owner/connection IDs, selected resources, mode, captured latest boundary/effective windows, page/record counts, collection status, integration status, pending projection counts, collected/integrated boundaries, mapper coverage and safe errors. `succeeded` means all selected resources collected and integrated for the requested operation; retained channel data with failed mapping is `partial`, and must not look like unified success. Collection/integration status is explicit even when there are no mapped entities. A failed or partial run exits nonzero. Progress is English on stderr; stdout is one JSON document, excluding raw health values, response bodies, secrets, cursors and raw exceptions.
 
-Update both root README/AGENTS scope summaries, paired relevant task guides, runtime documentation, test index and mapping documentation when implementation is complete. Leave `ops/skills/`, application Skill wrapper and packaged consumer instructions unchanged this round. Shared generic ToolChain operations remain usable through existing Python entry points; no new Skill-specific facade is added.
+Unified health/device queries use new Language models through ToolChain, with entity-specific filtering, bounded pagination and explainable provenance. A dedicated internal/source diagnostic may inspect channel records only through explicit public scope checks; ordinary reports/analyzers continue consuming unified data. No SKILL-specific command facade or consumer instruction update is part of this round.
 
-## 11. Implementation order and acceptance
+## 11. Implementation sequence and acceptance
 
-After approval, create a detailed implementation plan with these testable units:
+After design approval, write the implementation plan around these complete units:
 
-1. Public health/device/window/field-state types, serialization, entity registry, and backward compatibility.
-2. Transactional core migration, typed per-entity query/Merge, stable source identity, lineage, and acquisition ordering.
-3. Exact-byte transport/archive context, registry-driven Oura pagination and explicit per-field mapping coverage.
-4. Resource planner, contiguous coverage checkpoints, recovery, bounded retries, consent extension and safe token rotation.
-5. CLI wrappers/options, application results, documentation and end-to-end synthetic validation. No SKILL update.
+1. New unified model/envelope/relationship/series contracts informed by all three sources, field/unit validation, and the explicit channel revision interface. No legacy Observation compatibility work.
+2. Complete Oura resource models, channel store/revision/outbox transactions, encryption and exact-byte archive contracts.
+3. Serial registry-driven collector, resource windows/cursor pagination, bounded memory/latency, retry/bisection and independent acquisition progress.
+4. Oura channel-to-unified mapper, cross-source-ready Merge, projected source heads, stable IDs/withdrawals, core integration receipts and recovery/progress reconciliation.
+5. Consent/refresh, CLI and synthetic end-to-end checks, updated design/guide/runtime documentation. Rework demos/analyzers/tests against new contracts as necessary; leave SKILL unchanged.
 
-Required behavioral tests include:
+Required verification scenarios:
 
-- Two owners and a family caller; wrong-owner connection/batch/candidate rejection; `self` remains the caller.
-- Date versus instant ranges, offset/DST boundaries, inclusive CLI conversion, reporting-date retention, current provisional day, full cutoff captured once.
-- More than one time slice and more than one page per slice; empty intermediate pages; no-token terminal pages; malformed/repeating/cyclic cursors; budget exhaustion; exact raw byte hashes and archive-before-map ordering.
-- Known per-resource mappings and unit transformations; zero/missing/null/pending distinctions; nested series states; unknown-field classification; readiness contributors never mapped to bpm.
-- Repeated sync idempotency; corrected event times keep IDs; old archive replay cannot roll back a new acquisition; duplicate page conflicts; no deletion inferred from emptiness.
-- Per-resource baselines/checkpoints and seven-day overlap; disjoint successful windows do not skip failed gaps; successful empty slices count as checked, denied resources do not.
-- Page archive/mapping/commit failures; crashes before receipt registration and before checkpoint advancement; recovery without network; independent resource success produces partial status.
-- Expiry, one-shot 401 refresh, modern/legacy pairing, partial/unknown scopes, 403 subscription/permission, 429 retry headers, bounded 5xx/network retries, interrupted single-use refresh and concurrent requests.
-- Purge during fetch, lock release during slow HTTP, no resurrection of purged data, missing archive keys, encrypted authorization/archive persistence, and absence of real health values/secrets in normal output.
-- Schema-1 migration and rollback on migration failure; current synthetic injected components, demo, analyzer, replay, purge and report behavior remain compatible.
-- Installed CLI range/full/incremental with platform doubles, selected resources, default caller/explicit owner, help, safe stderr/stdout separation and nonzero partial/failure exit codes.
+- Complete 19-resource channel persistence, every known/nested field retained, unknown additive fields/enums retained, full field-presence semantics, channel-only metadata and undecodable signals preserved.
+- Sequence assertions prove archive persistence precedes channel commit and mapping reads committed channel versions; prohibit direct HTTP-to-unified paths.
+- Channel success followed by mapping/Merge/core failure: data survives, collected progress can advance, integrated progress cannot; offline remapping/recovery needs no network.
+- Crash between archive and channel receipt, channel commit and Engine notification, core commit and outbox acknowledgment; repeated recovery is idempotent and independent resources recover separately.
+- Three-platform synthetic model cases: WHOOP open cycle/step context/score state and kJ conversion; HealthKit SDNN, overlapping in-bed/stage intervals, category/correlation/source metadata; Oura-specific scores and physiology. These are model/Merge tests, not connector implementation.
+- No conflation of SDNN/RMSSD/unknown HRV, absolute/deviation temperature, native/cycle/day energy, instantaneous/cumulative values, or native scores; zero/null/missing/pending and signed values remain distinct.
+- Verified imported-source IDs prevent counting an Oura record again through an Apple channel; absent reliable origin identity produces a duplicate warning without silently collapsing records.
+- Serial execution across multiple resources/slices/pages with maximum in-flight page work equal to one, no prefetch, bounded chunk reads and a large synthetic run whose retained memory does not scale with total pages.
+- Empty nonterminal pages, malformed/repeated/cyclic cursors, terminal empty pages, API request-size constraints, one-day dense slices, timeout/byte-budget bisection, minimum-window failure, retry/split budgets, and cursor abandonment/deduplication.
+- Independent resource baselines, latest boundary captured once, DateRange/TimeRange and offset/DST semantics, seven-day lookback, disjoint intervals/gaps, snapshot semantics and separate collected/integrated coverage.
+- Stable IDs across corrected times, exact duplicate acquisitions, old revision replay, conflicting same-key samples, mapping child withdrawals, explicit tombstones and no deletion inferred from empty ranges.
+- Owner/actor/connection isolation, keys/encryption, archive/store failure, purge during fetch or pending mapping, no lock held across HTTP/backoff, no resurrection after cleanup, and no secrets/health bodies in normal logs.
+- Modern/legacy consent differences, partial/unknown scopes, expiry/401/403/429/5xx, one-use refresh ambiguity, per-connection run lease, and no accidental real-platform requests.
+- CLI range/full/incremental outcomes, per-stage errors, explicit owner/default caller, English stderr/JSON stdout, partial/failure exit codes and safe unsupported legacy health-state handling without deleting Accounts/auth.
 
-For delivery run focused suites, `.venv/bin/python -m unittest discover -s tests`, `.venv/bin/python -m pip check`, and the ignored synthetic demo. Inspect report/manifest, documentation links, complete diff and staged content, and locally commit logical changes. Packaging checks must not rebuild/update the consumer Skill. Report synthetic validation separately from any later separately authorized real-platform test.
+Before implementation delivery run focused suites, `.venv/bin/python -m unittest discover -s tests`, `.venv/bin/python -m pip check`, installed CLI checks and the updated synthetic demo. Inspect report/manifest, design/guide links and diff/staged contents; commit logical changes locally. Real-platform tests remain separately authorized. For this design-only revision, validate document links, resource coverage, internal consistency and the diff; do not run unrelated live-platform operations or update SKILL.
