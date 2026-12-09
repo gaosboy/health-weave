@@ -15,11 +15,15 @@ All suites use synthetic data, platform doubles, and temporary directories. Run 
 | `test_applications.py` | Public application entry points, analysis snapshots, cache/publication, and CLI behavior |
 | `test_oura.py`, `test_oura_servers.py`, `test_oura_transport.py` | Authorization store/flow, server and scope compatibility, transport and safe errors |
 | `test_oura_cli.py`, `test_oura_interaction.py` | Terminal/callback interactions, input handling, cancellation, and shutdown |
+| `test_oura_channel.py` | All 19 snapshot resource model shapes, nested/unknown preservation, encrypted immutable revisions, owner/key/purge fences, outbox, cursor/page receipts, contiguous separate coverage and offline slice reconstruction |
+| `test_oura_collection.py`, `test_oura_refresh.py` | Serial resources/slices/pages, exact-byte evidence, bounded transport/retry/splitting, cursor cycles, snapshot semantics, explicit scopes and durable single-use refresh |
+| `test_oura_mapping.py` | Typed entities and resource projections, zero/null/missing, signed physiology, method/cycle/category/origin distinctions informed by Oura/WHOOP/HealthKit, and conservative Merge semantics |
+| `test_oura_sync.py`, `test_oura_sync_cli.py` | ToolChain channel-to-unified flow, owner/actor scope, durable failure/recovery, separate progress, range/full/incremental planning, purge, JSON/exit behavior and installed command surface |
 | `test_shared_resources.py`, `test_skill_packaging.py` | Shared guides/assets, wheel resources, and consumer Skill artifacts |
 | `test_reset_runtime.py` | Cleanup selection, affected/preserved state, and path guards |
 | [reset_runtime.py](reset_runtime.py) | Repository-only maintenance helper; not a test suite or consumer command |
 
-Framework tests do not validate real OAuth, platform pagination, token rotation, or complete deletion. Use the [verification guide](../docs/agent-guides/verification.md) for installation, demo, specification, documentation, and release checks.
+The synthetic resting-heart-rate demo/analyzer remains separate from the typed Oura channel integration suites. WHOOP/HealthKit cases validate model distinctions and do not implement or test real connectors. Framework tests do not validate real OAuth, real platform pagination/token rotation, all keyring backends, or complete deletion. Use the [verification guide](../docs/agent-guides/verification.md) for installation, demo, specification, documentation, and release checks.
 
 ## Reset a disposable local test runtime
 
