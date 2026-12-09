@@ -89,7 +89,6 @@ def parser():
     commands.add_parser('sources')
     oura = commands.add_parser('oura', help='Bind Oura accounts and synchronize channel health data').add_subparsers(dest='oura_command', required=True)
     binding = oura.add_parser('bind', help='Run in a user-controlled interactive terminal')
-    binding.add_argument('--items', type=item_list, help='Explicitly request consent for selected data resources')
     binding.add_argument('--account', help='Owner Account ID or self; otherwise choose interactively')
     binding.add_argument('--port', type=int, default=8765)
     binding.add_argument('--timeout', type=int, default=600)
@@ -151,7 +150,7 @@ def main(argv=None):
             if args.oura_command == 'guide':
                 result = guide(runtime.paths.output, language=args.language)
             elif args.oura_command == 'bind':
-                result = bind(runtime, actor=args.actor, account_id=args.account, port=args.port, timeout=args.timeout, authorization_server=args.oauth_server, items=args.items)
+                result = bind(runtime, actor=args.actor, account_id=args.account, port=args.port, timeout=args.timeout, authorization_server=args.oauth_server)
             else:
                 ops = select_ops(runtime, args.actor, read=read_line, write=write_line, interactive=False)
                 if args.oura_command == 'sync':

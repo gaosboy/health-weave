@@ -32,9 +32,11 @@ class SyncCliTests(unittest.TestCase):
             '--start', '2026-01-01', '--end', '2026-01-02', '--items', 'daily_activity')
         self.assertEqual(code, 1)
         self.assertEqual(result['result']['status'], 'partial')
-    def test_bind_items_parser(self):
-        args = parser().parse_args(['oura', 'bind', '--items', 'daily_activity,sleep'])
+    def test_items_select_sync_data_but_not_authorization_scope(self):
+        args = parser().parse_args(['oura', 'sync', '--items', 'daily_activity,sleep'])
         self.assertEqual(args.items, ['daily_activity', 'sleep'])
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            parser().parse_args(['oura', 'bind', '--items', 'daily_activity,sleep'])
 
     def test_generic_sync_uses_existing_default_without_actor(self):
         self.ops.accounts.initialize(default_account_id=self.ops.context.actor_account_id)
@@ -44,7 +46,7 @@ class SyncCliTests(unittest.TestCase):
                          '--start', '2026-01-01', '--end', '2026-01-02', '--items', 'daily_activity'])
         self.assertEqual(code, 0, output.getvalue())
 
-    def test_interactive_health_consent_displays_selected_items_with_colors(self):
+    def test_interactive_consent_leaves_permission_choice_to_user(self):
         from core.adapters.link.oura import OuraLink
         from core.applications.cli.oura import bind
         from core.language.models import HealthError
@@ -54,10 +56,10 @@ class SyncCliTests(unittest.TestCase):
         written = []
         with patch.dict('os.environ', {'TERM': 'xterm'}, clear=True), patch('sys.stderr.isatty', return_value=True):
             with self.assertRaises(HealthError) as error:
-                bind(self.runtime, actor=self.ops.context.actor_account_id, account_id='self', items=('sleep',),
+                bind(self.runtime, actor=self.ops.context.actor_account_id, account_id='self',
                      read=lambda _: next(answers), secret=lambda _: 'synthetic-secret', write=written.append)
         self.assertEqual(error.exception.code, 'OAUTH_CANCELLED')
-        self.assertTrue(any('sleep' in line for line in written))
+        self.assertTrue(any('permissions' in line.lower() and 'choose' in line.lower() for line in written))
 
     def test_oura_sync_omitted_account_targets_default_not_explicit_actor(self):
         self.ops.accounts.initialize(default_account_id=self.owner.account_id)

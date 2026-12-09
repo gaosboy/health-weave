@@ -36,21 +36,6 @@ def describe_resources():
     return [asdict(resource) for resource in REGISTRY.values()]
 
 
-def consent_scopes(items, server):
-    scopes = {'personal'}
-    if items is not None:
-        if isinstance(items, str):
-            items = tuple(items.split(','))
-        if not items or any(item not in REGISTRY for item in items):
-            raise HealthError('OURA_ITEMS_INVALID', 'Select one or more supported Oura resources')
-        for item in items:
-            scopes.update(REGISTRY[item].scopes)
-    # These modern categories have no spelling in the preserved legacy OAuth schema.
-    if server == 'legacy' and scopes.intersection({'ring_configuration', 'stress'}):
-        raise HealthError('OAUTH_SCOPE_UNSUPPORTED', 'Selected resources require modern Oura authorization')
-    return ' '.join(('extapi:' if server == 'modern' else '') + scope for scope in sorted(scopes))
-
-
 def _bounds(resource, start, end, kind, timezone):
     if resource.window == 'snapshot':
         return None, None, 'snapshot'

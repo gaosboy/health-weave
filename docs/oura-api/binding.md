@@ -1,6 +1,6 @@
 # Oura 绑定与授权库
 
-本文保留最初账号关联实现的流程。当前已增加显式数据项目授权和一次性令牌刷新，同步行为见[运行能力](../design/runtime.md)；不带 `--items` 的绑定仍只申请身份权限。尚未实现已绑定应用的 Secret 轮换、换绑、解除关联、远端撤销或完整授权删除。平台真实授权需另行用户许可；开发验证只使用替身。
+本文保留最初账号关联实现的流程。当前支持一次性令牌刷新，且绑定完全省略 scope 参数，由用户在 Oura 页面自主选择可用权限；`--items` 仅用于同步。新会话 `requested_scopes` 为空字符串，`scope_request_mode=user_choice`，实际 `granted_scopes` 单独保留。同步行为见[运行能力](../design/runtime.md)。尚未实现已绑定应用的 Secret 轮换、换绑、解除关联、远端撤销或完整授权删除。平台真实授权需另行用户许可；开发验证只使用替身。
 
 ## 命令与账户
 
@@ -40,7 +40,7 @@ SQLite 无法跨文件强制外键，Engine 在接受授权操作前验证核心
 
 [官方 OAuth 文档](https://cloud.ouraring.com/docs/authentication)核对日期为 2026-12-07；[本地快照差异](README.md)记录 API 和组件版本。
 
-1. 固定 actor 与 Owner，用户确认后创建 10 分钟有效会话，仅请求个人资料权限（modern 为 `extapi:personal`，legacy 为 `personal`），会话保存实际请求的 scope；生成随机 state 和 S256 PKCE。
+1. 固定 actor 与 Owner，用户确认后创建 10 分钟有效会话，modern 和 legacy 的授权 URL 均不发送 scope，申请范围记为空字符串表示省略；生成随机 state 和 S256 PKCE。
 2. 新应用默认选择 modern 授权/Token 服务器，旧应用可显式选择 legacy；服务器固定到会话，回调含 issuer 时先校验，Token 交换不跨端点重试。启动只监听 `127.0.0.1` 的临时 HTTP 接收器。回调 URL 默认 `http://localhost:8765/oura/callback`，不能将登记地址随意改成 IP 或 HTTPS。使用其他端口时同步修改 Oura 应用登记值。
 3. 打印授权 URL，倒计时 5 秒打开浏览器；失败时用户手动访问。SSH/容器用户应在浏览器所在电脑执行，或自行配置匹配端口的回环转发。转移执行环境会改变运行目录与系统 keyring，不会自动带走原账户和授权。
 4. 等待回调期间每两秒显示剩余时间，`--timeout` 限制回调等待，不包含后续同步执行的 Token/身份请求。浏览器回调携带 code。接收器核对 Host、路径、参数基数和 state，错误 state 或无关路径不消费原会话。Link 再次验证 state、issuer、过期时间及 actor/Owner。HTTP 线程只接收和响应，Token 交换与保存均在 `wait()` 调用线程执行，取消后不留下写入授权的后台任务。拒绝授权时不交换令牌。
@@ -62,11 +62,11 @@ SQLite 无法跨文件强制外键，Engine 在接受授权操作前验证核心
 
 `recover` 返回 `status`、`connections`、`errors`。逐个处理会话，一个失败不阻止后续连接确认；有成功也有失败时返回 `partial`，CLI 非零退出。过期、缺少必要权限或无效身份等终止性会话退出恢复队列；临时网络失败保留可恢复状态。更新的授权不会被旧会话覆盖，共享连接的多个中断会话只确认一次。
 
-当远端已经颁发令牌但本地保存失败，无法保证自动恢复，需重新授权。OAuth 副作用不属于 SQLite 事务。当前不刷新令牌；access token 过期后恢复需要重新授权。普通 `recover` 是健康归档恢复，与 `oura recover` 区分。健康 `purge` 不删除该授权库，也不撤销 Oura 访问权限；完整删除能力未实现。
+当远端已经颁发令牌但本地保存失败，无法保证自动恢复，需重新授权。OAuth 副作用不属于 SQLite 事务。健康同步现已支持一次性 Token 刷新；绑定恢复中的过期或不确定授权按安全错误提示重新授权。普通 `recover` 是健康归档恢复，与 `oura recover` 区分。健康 `purge` 不删除该授权库，也不撤销 Oura 访问权限；完整删除能力未实现。
 
 ## 注册指引维护
 
-共享资源位于根目录 `resources/`：[中文版](../../resources/oura-registration-zh.html)与[英文版](../../resources/oura-registration.html)通过链接切换，共用 `oura-registration.css` 和 `imgs/img-1.png` 至 `img-4.png`。四张截图依次展示应用列表、注册表单、凭据位置和授权页；第四张使用示例应用 Data4Oura 展示 Allow all。第三步要求打开 Allow all，允许当前授权页列出的全部权限，同时说明它仅覆盖本次请求，当前版本仍只请求个人资料，未来同步需请求相应权限并重新授权。
+共享资源位于根目录 `resources/`：[中文版](../../resources/oura-registration-zh.html)与[英文版](../../resources/oura-registration.html)通过链接切换，共用 `oura-registration.css` 和 `imgs/img-1.png` 至 `img-4.png`。四张截图依次展示应用列表、注册表单、凭据位置和授权页；第四张使用示例应用 Data4Oura 展示 Allow all。第三步由用户自主选择所需权限，Allow all 仅为可选项。程序不发送 scope 限制，个人资料权限仍用于确认用户身份；旧的受限授权需重新绑定。
 
 资源以 `core.resources` 随 wheel 分发。`oura guide` 默认打开英文，`oura guide --language zh` 打开中文；两者都会将两种页面、样式和一份共用图片导出到 `output/guides/`，安装版也可离线浏览。图片可点击查看原图。替换截图时应遮挡凭据和私人信息，不要提交真实 Secret、令牌或私人授权资料。
 
@@ -76,9 +76,9 @@ SQLite 无法跨文件强制外键，Engine 在接受授权操作前验证核心
 
 modern 授权入口为 `https://moi.ouraring.com/oauth/v2/ext/oauth-authorize`，Token 为 `https://moi.ouraring.com/oauth/v2/ext/oauth-token`；legacy 保留 cloud/api 端点。2026-12-08 使用用户本地 Client ID 的未登录入口比较确认旧入口返回 400，新入口跳转登录页 302；未实际登录或交换真实 Token。见[差异与来源记录](README.md)。
 
-兼容迁移在检查 schema 版本之后以 SQLite 显式事务添加 authorization_server 列；旧 session/binding 固定为 legacy，旧应用配置默认 modern，账户、连接和密文保留。未知 schema 版本不执行迁移。交互借鉴 OuraApp 的分步、颜色、凭据复用和退出倒计时；保留 Health Weave 的独立 Account Owner、最小 personal 权限和失败恢复机制。
+兼容迁移在检查 schema 版本之后以 SQLite 显式事务添加 authorization_server 列；旧 session/binding 固定为 legacy，旧应用配置默认 modern，账户、连接和密文保留。未知 schema 版本不执行迁移。交互借鉴 OuraApp 的分步、颜色、凭据复用和退出倒计时；保留 Health Weave 的独立 Account Owner、身份核验和失败恢复机制。
 
-0.1.2 按 [官方发现快照](oauth-discovery.json) 修正 modern scope 名称。只有 access_denied 算用户拒绝；invalid_scope 返回 OAUTH_SCOPE_INVALID，不交换 Token。用户先前失败的授权需重新开始，不能用 OAuth recover 修复尚未颁发的令牌。不会省略 scope 来申请所有权限。
+0.1.2 按 [官方发现快照](oauth-discovery.json) 修正 modern scope 名称。只有 access_denied 算用户拒绝；invalid_scope 返回 OAUTH_SCOPE_INVALID，不交换 Token。用户先前失败的授权需重新开始，不能用 OAuth recover 修复尚未颁发的令牌。这是当时的受限范围策略；2026-12-09 已由用户选择权限、不发送 scope 的实现替代，见下节。
 
 ## 0.1.3 凭据确认与诊断
 
@@ -87,3 +87,7 @@ Secret 确认提示属于显示掩码，存储仍为 Fernet 加密。首尾各�
 HTTP Token 401 与身份查询 401 分别标为 OAUTH_TOKEN_UNAUTHORIZED 和 OAUTH_IDENTITY_UNAUTHORIZED；平台安全 error 字段 invalid_client / invalid_grant 在 Token 阶段分别标为 OAUTH_TOKEN_CLIENT_INVALID / OAUTH_TOKEN_GRANT_INVALID。消息和网页只使用白名单及固定提示，原始响应描述、URL、授权码和令牌均不回显。
 
 公共操作 `application_secret_matches` 进行内存比对，只返回布尔值；不会返回本地 Secret。显式授权的 `diagnose_application` 用已保存应用凭据，分别发出一次表单认证、一次 HTTP Basic 认证请求，均使用独立的合成无效 code；只返回方法、HTTP 状态及安全错误码，永不保存返回 Token 或查询健康内容。HTTP Basic 按 OAuth 规则先 form-encode Client ID/Secret，再 Base64 编码至 Authorization header，且不重复放入请求体。正常绑定未改变认证方式，也不重试一次性 code。
+
+## 2026-12-09 用户自主选择权限
+
+确认旧默认绑定固定 `extapi:personal` / `personal` 导致健康范围未申请。当前授权 URL 完全不带 scope（不是 scope 空值，也不是枚举全部权限），保留 state、S256 PKCE、issuer 和服务器配对校验。删除 bind 的 `--items`/公开 prepare 的 items 参数，sync 的 `--items` 不变。旧会话的 requested_scopes 原样保存，重新绑定成功后同一连接记录新的省略申请模式。Token 返回哪些权限就记录哪些；缺失维持未知，已知未授予的资源仍拒绝同步并提示重新绑定。公开依据为 [Oura OAuth 文档](https://cloud.ouraring.com/docs/authentication)；modern 的实际授权页面仍需独立平台验证，不以合成测试声称完成。

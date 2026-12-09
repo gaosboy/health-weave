@@ -7,7 +7,7 @@ import time
 import uuid
 from urllib.parse import urlencode, urlsplit
 from .store import OuraStore
-from .collection import Collector, REGISTRY, describe_resources, consent_scopes
+from .collection import Collector, REGISTRY, describe_resources
 from .transport import request_raw
 from .oauth import IDENTITY, request, server_profile, callback_error
 from ....language.models import Connection, HealthError
@@ -27,7 +27,7 @@ def validate_redirect(uri):
 
 class OuraLink:
     contract_version = '1'
-    version = '2'
+    version = '3'
     mapper_version = '1'
     source = 'oura'
     synthetic = False
@@ -69,7 +69,7 @@ class OuraLink:
         if row and row['granted_scopes'] is not None:
             granted = {scope.removeprefix('extapi:') for scope in row['granted_scopes'].split()}
             if not set(REGISTRY[resource].scopes).issubset(granted):
-                raise HealthError('OURA_SCOPE_REQUIRED', 'Selected Oura resource needs additional consent; authorize explicitly with items')
+                raise HealthError('OURA_SCOPE_REQUIRED', 'Selected Oura resource needs additional consent; run health-weave oura bind and choose access on the Oura consent page')
 
     def _access_token(self, connection, *, force_refresh=False, rejected_token=None):
         store = self._store()
@@ -121,10 +121,9 @@ class OuraLink:
     def normalize(self, connection, batch):
         raise HealthError('SYNC_UNSUPPORTED', 'Oura health mapping is not implemented')
 
-    def prepare(self, actor, owner, *, client_id, redirect_uri, client_secret=None, authorization_server='modern', items=None):
+    def prepare(self, actor, owner, *, client_id, redirect_uri, client_secret=None, authorization_server='modern'):
         validate_redirect(redirect_uri)
         profile = server_profile(authorization_server)
-        wire_scopes = consent_scopes(items, authorization_server)
         if not isinstance(client_id, str) or not client_id.strip():
             raise HealthError('INVALID_APPLICATION', 'Client ID is required')
         client_id = client_id.strip()
@@ -149,10 +148,10 @@ class OuraLink:
             db.execute("UPDATE sessions SET status='expired',verifier=NULL WHERE status='waiting' AND expires_at<?", (created,))
             db.execute('INSERT INTO sessions(session_id,actor_account_id,account_id,client_id,redirect_uri,state_hash,verifier,tokens,created_at,expires_at,status,connection_id,authorization_server,requested_scopes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                        (session_id, actor, owner, client_id, redirect_uri, hashlib.sha256(state.encode()).hexdigest(),
-                        store.encrypt(verifier), None, created, created + 600, 'waiting', None, authorization_server, wire_scopes))
+                        store.encrypt(verifier), None, created, created + 600, 'waiting', None, authorization_server, ''))
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
         url = profile['authorize'] + '?' + urlencode(dict(response_type='code', client_id=client_id,
-            redirect_uri=redirect_uri, scope=wire_scopes, state=state, code_challenge=challenge, code_challenge_method='S256'))
+            redirect_uri=redirect_uri, state=state, code_challenge=challenge, code_challenge_method='S256'))
         return {'session_id': session_id, 'authorization_url': url, 'redirect_uri': redirect_uri, 'expires_in': 600, 'account_id': owner, 'actor_account_id': actor, 'authorization_server': authorization_server, 'expected_issuer': profile['issuer']}
 
     def _session(self, db, actor, owner, session_id):
@@ -273,7 +272,8 @@ class OuraLink:
         if not (self.paths.data / 'providers/oura/auth.sqlite3').exists():
             return []
         with self._store().connect() as db:
-            return [dict(r) for r in db.execute('SELECT account_id,oura_user_id,connection_id,client_id,requested_scopes,granted_scopes,expires_at,authorized_at,status,authorization_server FROM bindings WHERE account_id=?', (owner,))]
+            return [{**dict(row), 'scope_request_mode': 'user_choice' if not row['requested_scopes'] else 'explicit'}
+                    for row in db.execute('SELECT account_id,oura_user_id,connection_id,client_id,requested_scopes,granted_scopes,expires_at,authorized_at,status,authorization_server FROM bindings WHERE account_id=?', (owner,))]
 
     def applications(self):
         if not (self.paths.data / 'providers/oura/auth.sqlite3').exists():

@@ -89,10 +89,9 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(len(self.calls), 3)
         query = parse_qs(urlsplit(self.calls[1][0]).query)
         self.assertEqual(query['end_date'], ['2026-01-02'])
-    def test_explicit_consent_adds_health_scope_with_identity(self):
-        session = self.link.prepare('caller', 'owner', client_id='synthetic-client', client_secret='synthetic-secret', redirect_uri='http://localhost:8765/oura/callback', items=('sleep','heartrate'))
-        scopes = parse_qs(urlsplit(session['authorization_url']).query)['scope'][0].split()
-        self.assertEqual(set(scopes), {'extapi:personal','extapi:daily','extapi:heartrate'})
+    def test_bind_has_no_application_selected_scope(self):
+        session = self.link.prepare('caller', 'owner', client_id='synthetic-client', client_secret='synthetic-secret', redirect_uri='http://localhost:8765/oura/callback')
+        self.assertNotIn('scope', parse_qs(urlsplit(session['authorization_url']).query, keep_blank_values=True))
         self.assertTrue(self.link.describe()['channel_model'])
     def test_page_budget_and_minimum_split_failure(self):
         self.link.page_limit = 2

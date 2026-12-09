@@ -1,5 +1,7 @@
 # Oura synchronization, channel models, and unified health data
 
+Authorization amendment, 2026-12-09: the user superseded the original resource-selected consent design. Current binding omits scope entirely and has no --items selector; users choose on Oura’s page. Sync --items remains a data filter. See [current authorization behavior](../../oura-api/binding.md).
+
 Status: revised design approved for implementation by the user, 2026-12-09. Incorporates the user's three design corrections: independent persistent channel models before unified mapping, a unified model informed by Oura/WHOOP/Apple Health, and strictly serial automatic pagination. This document describes planned behavior, not implemented capabilities. The original revision was design-only; implementation is tracked in the [execution plan](../plans/2026-12-09-oura-sync.md). Consumer SKILL updates remain outside this round.
 
 ## 1. Objective, evidence, and decisions

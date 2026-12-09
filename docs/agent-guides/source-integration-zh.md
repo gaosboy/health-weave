@@ -35,6 +35,6 @@ Apple Health 同样为统一模型提供依据（HealthKit 方法、分类、cor
 
 Oura 凭据、会话、Token 及平台 ID 留在 Link 的独立授权库。Engine 通过公共授权操作调用可选 AuthorizationAdapter。用户交互在本地终端进行，智能体不得收集 Secret 或带 code 的回调 URL。凭据操作不通过通用 JSON 分发开放。
 
-保留各 Account 独立授权、Owner/连接身份、会话固定服务器及 wire scope、state/PKCE/issuer 校验和安全错误分类。绑定与恢复细节见[绑定/schema](../oura-api/binding.md)，modern/legacy 差异见快照说明。健康同步使用显式选择的资源；绑定 `items` 只申请其权限加身份权限。未知授权保持未知，已知缺权限安全拒绝。刷新在网络前持久记录单次使用尝试，使用绑定固定服务器对并原子保存轮换，结果不确定时要求重新授权。尚未实现撤销和共享 Secret 轮换；健康 purge 不撤销授权。
+保留各 Account 独立授权、Owner/连接身份、会话固定服务器及 wire scope、state/PKCE/issuer 校验和安全错误分类。绑定与恢复细节见[绑定/schema](../oura-api/binding.md)，modern/legacy 差异见快照说明。健康同步使用选定资源；授权请求不携带 scope，由用户在 Oura 页面自主选择。绑定不提供资源/权限筛选，sync 的 `items` 仅筛选采集。验证身份仍需个人资料访问，但不得因此在授权 URL 注入该 scope。未指定的申请范围与实际授予范围分别记录，旧授权不会自动扩大。未知授权保持未知，已知缺权限安全拒绝。刷新在网络前持久记录单次使用尝试，使用绑定固定服务器对并原子保存轮换，结果不确定时要求重新授权。尚未实现撤销和共享 Secret 轮换；健康 purge 不撤销授权。
 
 真实授权和同步需另行取得用户授权。客户端认证诊断同样需显式授权，使用合成无效 code，不得在正常绑定中自动执行。验证使用平台替身和临时存储，不将真实凭据写入夹具或日志。

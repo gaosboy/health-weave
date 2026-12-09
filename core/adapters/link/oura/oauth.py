@@ -12,13 +12,11 @@ SERVERS = {
         'authorize': 'https://moi.ouraring.com/oauth/v2/ext/oauth-authorize',
         'token': 'https://moi.ouraring.com/oauth/v2/ext/oauth-token',
         'issuer': 'https://moi.ouraring.com/oauth/v2/ext/oauth-anonymous',
-        'personal_scope': 'extapi:personal',
     },
     'legacy': {
         'authorize': 'https://cloud.ouraring.com/oauth/authorize',
         'token': 'https://api.ouraring.com/oauth/token',
         'issuer': 'https://cloud.ouraring.com',
-        'personal_scope': 'personal',
     },
 }
 
@@ -34,8 +32,7 @@ def callback_error(error, profile):
     messages = {
         'access_denied': ('OAUTH_DENIED', 'Oura authorization was denied; no binding created'),
         'invalid_scope': ('OAUTH_SCOPE_INVALID',
-            'Oura rejected the requested permissions. This server requires ' + profile['personal_scope'] +
-            '; enable personal information access for this developer application and authorize again'),
+            'Oura rejected authorization permissions; check the application settings and selected server, then retry binding and choose permissions on the Oura consent page'),
         'invalid_request': ('OAUTH_REQUEST_INVALID', 'Oura rejected the authorization request; check Client ID, registered callback and selected server'),
         'invalid_client': ('OAUTH_CLIENT_INVALID', 'Oura did not accept this application; verify its Client ID and server'),
         'unauthorized_client': ('OAUTH_CLIENT_INVALID', 'This application is not permitted to use the selected authorization flow'),

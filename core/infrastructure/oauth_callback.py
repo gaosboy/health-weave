@@ -92,7 +92,7 @@ class OAuthCallback:
                 receiver._finished.wait()
                 if receiver.error or not receiver.done:
                     guidance = {
-                        'OAUTH_SCOPE_INVALID': '请求的权限无效。请确认应用允许个人资料访问权限，返回终端重新授权。',
+                        'OAUTH_SCOPE_INVALID': '平台拒绝了授权权限。请检查应用配置及授权服务器，返回终端重新绑定并在 Oura 页面选择权限。',
                         'OAUTH_DENIED': '授权被拒绝。请返回终端重新开始，并在授权页确认允许访问。',
                         'OAUTH_REQUEST_INVALID': '授权请求无效。请核对应用 Client ID、回调地址和授权服务器。',
                         'OAUTH_TOKEN_CLIENT_INVALID': '令牌交换时应用凭据被拒绝。请核对 Client ID 和 Secret，可返回终端输入 r 重新填写 Secret。',

@@ -89,7 +89,7 @@ def select_ops(runtime, actor, *, read, write, interactive):
     return ops
 
 
-def bind(runtime, *, actor=None, account_id=None, port=8765, timeout=600, authorization_server=None, items=None,
+def bind(runtime, *, actor=None, account_id=None, port=8765, timeout=600, authorization_server=None,
          read=read_line, secret=read_secret, write=write_line,
          open_browser=webbrowser.open, pause=time.sleep):
     if not 1 <= port <= 65535 or not 1 <= timeout <= 600:
@@ -159,13 +159,12 @@ def bind(runtime, *, actor=None, account_id=None, port=8765, timeout=600, author
             break
         else:
             display('Press Enter to confirm, or enter r to re-enter the Secret.', 'warning')
-    if items:
-        display('Requested data resources: ' + ', '.join(items), 'heading')
-    if read('Request personal information access to identify the Oura user for this Account.' + (' Also request access to the selected data resources.' if items else '') + ' Continue? [y/N]: ').strip().lower() not in ('y', 'yes'):
+    display('Choose permissions on the Oura consent page. Personal information access is needed to identify the Oura user for this Account.', 'heading')
+    if read('Continue to Oura and choose which data to share? [y/N]: ').strip().lower() not in ('y', 'yes'):
         raise HealthError('OAUTH_CANCELLED', 'Authorization cancelled')
     session = ops.authorization.prepare('oura', account_id=owner.account_id, client_id=client_id,
                                         client_secret=client_secret, redirect_uri=redirect_uri,
-                                        authorization_server=mode, **({'items': items} if items is not None else {}))
+                                        authorization_server=mode)
     del client_secret
     state = parse_qs(urlsplit(session['authorization_url']).query)['state'][0]
     confirmed = False

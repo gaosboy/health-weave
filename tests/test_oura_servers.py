@@ -21,7 +21,7 @@ class OuraServerTests(unittest.TestCase):
         url = urlsplit(session['authorization_url'])
         self.assertEqual((url.scheme, url.netloc, url.path),
                          ('https', 'moi.ouraring.com', '/oauth/v2/ext/oauth-authorize'))
-        self.assertEqual(parse_qs(url.query)['scope'], ['extapi:personal'])
+        self.assertNotIn('scope', parse_qs(url.query, keep_blank_values=True))
         self.finish(ops, session)
         self.assertEqual(self.platform.calls[0][0], 'https://moi.ouraring.com/oauth/v2/ext/oauth-token')
 
@@ -111,16 +111,16 @@ class OuraServerTests(unittest.TestCase):
         session = self.prepare(ops)
         self.finish(ops, session)
         status = ops.authorization.status('oura')[0]
-        self.assertEqual(status['requested_scopes'], 'extapi:personal')
+        self.assertEqual(status['requested_scopes'], '')
         self.assertEqual(status['granted_scopes'], 'extapi:personal')
 
-    def test_legacy_scope_stays_unprefixed(self):
+    def test_legacy_authorization_leaves_scope_to_user(self):
         ops = self.setup_ops()
         session = ops.authorization.prepare('oura',client_id='synthetic-client',client_secret='synthetic-secret',
             redirect_uri='http://localhost:8765/oura/callback',authorization_server='legacy')
-        self.assertEqual(parse_qs(urlsplit(session['authorization_url']).query)['scope'],['personal'])
+        self.assertNotIn('scope', parse_qs(urlsplit(session['authorization_url']).query, keep_blank_values=True))
         self.finish(ops,session)
-        self.assertEqual(ops.authorization.status('oura')[0]['requested_scopes'],'personal')
+        self.assertEqual(ops.authorization.status('oura')[0]['requested_scopes'],'')
 
     def test_scope_and_request_errors_are_not_reported_as_user_denial(self):
         ops = self.setup_ops()
@@ -155,11 +155,14 @@ class OuraServerTests(unittest.TestCase):
         ops=self.setup_ops()
         first=ops.authorization.prepare('oura',client_id='synthetic-client',client_secret='synthetic-secret',
             redirect_uri='http://localhost:8765/oura/callback',authorization_server='legacy')
+        with self.link._store().connect() as db:
+            db.execute("UPDATE sessions SET requested_scopes='personal' WHERE session_id=?", (first['session_id'],))
         original=self.finish(ops,first)
+        self.assertEqual(ops.authorization.status('oura')[0]['requested_scopes'], 'personal')
         self.finish(ops,self.prepare(ops))
         status=ops.authorization.status('oura')[0]
         self.assertEqual(status['connection_id'],original.connection_id)
-        self.assertEqual(status['requested_scopes'],'extapi:personal')
+        self.assertEqual(status['requested_scopes'],'')
 
     def test_application_auth_diagnostic_uses_only_fake_codes_and_never_saves_tokens(self):
         ops=self.setup_ops()
@@ -192,3 +195,45 @@ class OuraServerTests(unittest.TestCase):
         self.assertEqual(ops.authorization.application_secret_matches('oura',client_id='synthetic-client',client_secret='synthetic-secret'),True)
         self.assertEqual(ops.authorization.application_secret_matches('oura',client_id='synthetic-client',client_secret='other'),False)
         self.assertEqual(self.platform.calls,[])
+
+    def test_authorization_omits_scope_in_both_server_modes(self):
+        ops = self.setup_ops()
+        for server in ('modern', 'legacy'):
+            with self.subTest(server=server):
+                session = ops.authorization.prepare('oura', client_id='synthetic-client', client_secret='synthetic-secret',
+                    redirect_uri='http://localhost:8765/oura/callback', authorization_server=server)
+                query = parse_qs(urlsplit(session['authorization_url']).query, keep_blank_values=True)
+                self.assertNotIn('scope', query)
+                self.assertEqual(query['code_challenge_method'], ['S256'])
+                self.assertTrue(query['state'][0])
+                with self.link._store().connect() as db:
+                    self.assertEqual(db.execute('SELECT requested_scopes FROM sessions WHERE session_id=?', (session['session_id'],)).fetchone()[0], '')
+
+    def test_user_selected_grants_are_preserved_without_assuming_all(self):
+        ops = self.setup_ops()
+        platform = self.platform
+        def selected(url, **values):
+            result = platform(url, **values)
+            if values.get('form'):
+                self.assertNotIn('scope', values['form'])
+                result['scope'] = 'extapi:personal extapi:daily'
+            return result
+        self.link.request = selected
+        connection = self.finish(ops, self.prepare(ops))
+        status = ops.authorization.status('oura')[0]
+        self.assertEqual(status['requested_scopes'], '')
+        self.assertEqual(status['scope_request_mode'], 'user_choice')
+        self.assertEqual(status['granted_scopes'], 'extapi:personal extapi:daily')
+        self.link._check_consent(connection, 'sleep')
+        with self.assertRaises(HealthError) as error:
+            self.link._check_consent(connection, 'heartrate')
+        self.assertEqual(error.exception.code, 'OURA_SCOPE_REQUIRED')
+        self.assertNotIn('with items', str(error.exception))
+
+    def test_unknown_grants_stay_unknown_under_user_choice(self):
+        ops = self.setup_ops()
+        connection = self.finish(ops, self.prepare(ops))
+        status = ops.authorization.status('oura')[0]
+        self.assertEqual(status['requested_scopes'], '')
+        self.assertIsNone(status['granted_scopes'])
+        self.link._check_consent(connection, 'heartrate')
