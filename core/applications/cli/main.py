@@ -2,6 +2,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from datetime import date, timedelta
 from ...bootstrap import bootstrap
 from ...infrastructure.files import atomic_write
 from ...language.models import HealthError, document
@@ -32,8 +33,33 @@ def demo(runtime):
             'runtime_dir': str(runtime.paths.root), 'sync': result, 'analysis': analysis, 'status': 'succeeded'}
 
 
+def item_list(value):
+    values = value.split(',')
+    if not all(values):
+        raise argparse.ArgumentTypeError('Use comma-separated nonempty resource names')
+    return values
+
+
+def sync_options(command):
+    command.add_argument('--mode', choices=('range', 'full', 'incremental'), default='range')
+    command.add_argument('--items', type=item_list, help='Comma-separated resources; omitted selects all source resources')
+    command.add_argument('--overlap-days', type=int, default=7, help='Incremental lookback; older corrections need range/full backfill')
+    command.add_argument('--timezone', default='UTC', help='IANA timezone for date-to-sample boundaries')
+
+
+def sync_params(args):
+    end = args.end
+    if end is not None and len(end) == 10:
+        try:
+            end = (date.fromisoformat(end) + timedelta(days=1)).isoformat()
+        except ValueError:
+            raise HealthError('INVALID_TIME', 'Use a valid ISO end date') from None
+    return dict(start=args.start, end=end, mode=args.mode, items=args.items,
+                overlap_days=args.overlap_days, timezone=args.timezone)
+
+
 def parser():
-    result = argparse.ArgumentParser(prog='health-weave', description='Local health system with synthetic sources and Oura account binding.')
+    result = argparse.ArgumentParser(prog='health-weave', description='Local health system with synthetic sources and serial Oura channel synchronization.')
     result.add_argument('--runtime-dir', type=Path)
     result.add_argument('--output-dir', type=Path)
     result.add_argument('--actor', help='Calling Account ID; distinct from the data Owner')
@@ -42,12 +68,19 @@ def parser():
     commands.add_parser('init')
     commands.add_parser('demo', help='Run the synthetic end-to-end example, using demo-only file keys')
     commands.add_parser('sources')
-    oura = commands.add_parser('oura', help='Bind Oura accounts; health sync is not yet available').add_subparsers(dest='oura_command', required=True)
+    oura = commands.add_parser('oura', help='Bind Oura accounts and synchronize channel health data').add_subparsers(dest='oura_command', required=True)
     binding = oura.add_parser('bind', help='Run in a user-controlled interactive terminal')
+    binding.add_argument('--items', type=item_list, help='Explicitly request consent for selected data resources')
     binding.add_argument('--account', help='Owner Account ID or self; otherwise choose interactively')
     binding.add_argument('--port', type=int, default=8765)
     binding.add_argument('--timeout', type=int, default=600)
     binding.add_argument('--oauth-server', choices=('modern', 'legacy'), help='Oura authorization server; defaults to modern for a new application')
+    oura_sync = oura.add_parser('sync', help='Serial range/full/incremental sync; date ends include the named day')
+    oura_sync.add_argument('--account', default='self')
+    oura_sync.add_argument('--connection')
+    oura_sync.add_argument('--start', help='ISO date or aware timestamp; required for range/full')
+    oura_sync.add_argument('--end', help='Inclusive ISO date or exclusive aware timestamp; range requires end')
+    sync_options(oura_sync)
     for name in ('status', 'recover'):
         oura.add_parser(name).add_argument('--account', default='self')
     oura.add_parser('diagnose-application', help='Authenticate twice with synthetic invalid codes; requires explicit user authorization').add_argument('--client-id', required=True)
@@ -64,9 +97,14 @@ def parser():
             command.add_argument('--connection', required=name == 'purge')
         if name == 'sync':
             command.add_argument('--source')
+            sync_options(command)
         if name in ['sync', 'query', 'analyze']:
-            command.add_argument('--start', required=name in ['sync', 'analyze'])
-            command.add_argument('--end', required=name in ['sync', 'analyze'])
+            command.add_argument('--start', required=name == 'analyze')
+            command.add_argument('--end', required=name == 'analyze')
+        if name == 'query':
+            command.add_argument('--entity', default='observation')
+            command.add_argument('--limit', type=int, default=1000)
+            command.add_argument('--cursor')
         if name == 'explain':
             command.add_argument('entity_id')
     return result
@@ -81,16 +119,22 @@ def main(argv=None):
             if args.demo_keys:
                 raise HealthError('REAL_SOURCE_KEYS_REQUIRED', 'Remove --demo-keys before binding Oura')
         runtime = bootstrap(args.runtime_dir, output_dir=args.output_dir, demo_keys=args.demo_keys or args.command == 'demo')
-        ops = runtime.operations(args.actor, client='cli')
+        caller = args.actor
+        if caller is None and args.command not in ('init', 'demo'):
+            default = runtime.operations().accounts.default()
+            caller = default.account_id if default else None
+        ops = runtime.operations(caller, client='cli')
         if args.command == 'oura':
             from .oura import bind, guide, select_ops, read_line, write_line
             if args.oura_command == 'guide':
                 result = guide(runtime.paths.output, language=args.language)
             elif args.oura_command == 'bind':
-                result = bind(runtime, actor=args.actor, account_id=args.account, port=args.port, timeout=args.timeout, authorization_server=args.oauth_server)
+                result = bind(runtime, actor=args.actor, account_id=args.account, port=args.port, timeout=args.timeout, authorization_server=args.oauth_server, items=args.items)
             else:
                 ops = select_ops(runtime, args.actor, read=read_line, write=write_line, interactive=False)
-                if args.oura_command == 'diagnose-application':
+                if args.oura_command == 'sync':
+                    result = ops.sync.run(account_id=args.account, connection_id=args.connection, source='oura', **sync_params(args))
+                elif args.oura_command == 'diagnose-application':
                     result = ops.authorization.diagnose_application('oura', client_id=args.client_id)
                 else:
                     operation = ops.authorization.status if args.oura_command == 'status' else ops.authorization.recover
@@ -119,8 +163,11 @@ def main(argv=None):
                     params['connection_id'] = args.connection
                 if name == 'sync':
                     params['source'] = args.source
-                if name in ['sync', 'query', 'analyze']:
+                    params.update(sync_params(args))
+                if name in ['query', 'analyze']:
                     params.update(start=args.start, end=args.end)
+                if name == 'query':
+                    params.update(entity=args.entity, limit=args.limit, cursor=args.cursor)
                 if name == 'explain':
                     params['entity_id'] = args.entity_id
             response = handle_request(ops, runtime.paths, {'operation': operation, 'params': params})
