@@ -102,7 +102,7 @@ Adapters and applications assemble ordinary Python components in their own `plug
 
 - [Design index](docs/design/README.md), [architecture](docs/design/architecture.md), [health model](docs/design/health-model.md), and [glossary](docs/glossary.md).
 - [Runtime examples and limits](docs/design/runtime.md) distinguish implemented behavior from the target design.
-- [Engineering guidelines](AGENTS.md).
+- [Engineering entry](AGENTS.md), [task guides](docs/agent-guides/README.md), and [documentation index](docs/README.md).
 - [Oura specification notes](docs/oura-api/README.md) and [WHOOP specification notes](docs/whoop-api/README.md).
 
 Tests use synthetic data and temporary directories. Real platform authorization and synchronization require separate user authorization and platform-specific validation.
