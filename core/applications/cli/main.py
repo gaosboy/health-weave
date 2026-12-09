@@ -51,7 +51,7 @@ def parser():
     for name in ('status', 'recover'):
         oura.add_parser(name).add_argument('--account', default='self')
     oura.add_parser('diagnose-application', help='Authenticate twice with synthetic invalid codes; requires explicit user authorization').add_argument('--client-id', required=True)
-    oura.add_parser('guide').add_argument('--language', choices=('zh', 'en'), default='zh')
+    oura.add_parser('guide').add_argument('--language', choices=('en', 'zh'), default='en')
     accounts = commands.add_parser('accounts').add_subparsers(dest='account_command', required=True)
     accounts.add_parser('list')
     accounts.add_parser('create').add_argument('display_name')

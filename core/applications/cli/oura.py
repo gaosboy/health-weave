@@ -12,8 +12,8 @@ from ...infrastructure.oauth_callback import OAuthCallback
 from ...language.models import HealthError
 
 
-def guide(output_dir, *, language='zh', open_browser=webbrowser.open):
-    pages = {'zh': 'oura-registration.html', 'en': 'oura-registration-en.html'}
+def guide(output_dir, *, language='en', open_browser=webbrowser.open):
+    pages = {'zh': 'oura-registration-zh.html', 'en': 'oura-registration.html'}
     if language not in pages:
         raise HealthError('INVALID_GUIDE_LANGUAGE', 'Choose zh or en for the Oura registration guide')
     source = files('core.resources')

@@ -24,7 +24,7 @@ class LocalReferences(HTMLParser):
 class SharedResourceTests(unittest.TestCase):
     def test_exported_guide_languages_share_images_and_links_work(self):
         with tempfile.TemporaryDirectory() as root:
-            for language, filename in [('zh', 'oura-registration.html'), ('en', 'oura-registration-en.html')]:
+            for language, filename in [('zh', 'oura-registration-zh.html'), ('en', 'oura-registration.html')]:
                 result = guide(Path(root), language=language, open_browser=lambda url: False)
                 path = Path(result['path'])
                 self.assertEqual(path.name, filename)
@@ -41,7 +41,7 @@ class SharedResourceTests(unittest.TestCase):
                     if href.startswith(('#', 'https:', 'data:')):
                         continue
                     self.assertTrue((path.parent / href.split('#')[0]).is_file(), href)
-                opposite = 'oura-registration-en.html' if language == 'zh' else 'oura-registration.html'
+                opposite = 'oura-registration.html' if language == 'zh' else 'oura-registration-zh.html'
                 self.assertIn(opposite, parsed.links)
             self.assertEqual(len(list((Path(root) / 'guides/imgs').glob('*.png'))), 4)
             self.assertFalse((Path(root) / 'guides/__init__.py').exists())

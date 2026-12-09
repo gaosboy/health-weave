@@ -32,7 +32,7 @@ Version source, tests, platform specifications, and development resources. Keep 
 
 Templates are bundled resources; generated results belong in output. Runtime directories must not enter source or distribution packages. Editable installation generates `health_weave.egg-info/`; keep required installation metadata locally and ignore it in Git. Remove obsolete build artifacts rather than versioning them.
 
-Use English for all CLI interactions, including prompts, menus, progress, confirmations, and errors. Preserve user-provided names and data as entered. Maintain documentation and guide pages in both English and Chinese.
+Use English for all CLI interactions, including prompts, menus, progress, confirmations, and errors. Preserve user-provided names and data as entered. Maintain documentation and guide pages in both English and Chinese. For every bilingual file pair, use the base filename for English and append `-zh` before the extension for Chinese (for example, `guide.html` / `guide-zh.html`, `README.md` / `README-zh.md`). Default entries open the English version; both versions link to each other. Share language-independent resources.
 
 Maintain `README.md` and `AGENTS.md` in English, with matching `README-zh.md` and `AGENTS-zh.md` Chinese versions. Keep descriptions focused on the current design and actual capabilities.
 
