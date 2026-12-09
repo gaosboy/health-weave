@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import sqlite3
+import tempfile
 from cryptography.fernet import Fernet, InvalidToken
 from ....infrastructure.files import private_directory
 from ....language.channel import ChannelRevision
@@ -26,6 +27,7 @@ CREATE INDEX IF NOT EXISTS pending_revisions ON revisions(connection_id, acknowl
 CREATE TABLE IF NOT EXISTS heads(connection_id TEXT NOT NULL,resource TEXT NOT NULL,identity_hash TEXT NOT NULL,revision_id INTEGER NOT NULL,acquisition_sequence INTEGER NOT NULL, PRIMARY KEY(connection_id,resource,identity_hash));
 CREATE TABLE IF NOT EXISTS pages(page_id TEXT PRIMARY KEY,connection_id TEXT NOT NULL,scope_hash TEXT NOT NULL,cursor_hash TEXT NOT NULL,receipt BLOB NOT NULL);
 CREATE INDEX IF NOT EXISTS page_cursors ON pages(connection_id,scope_hash,cursor_hash);
+CREATE TABLE IF NOT EXISTS page_order(page_id TEXT PRIMARY KEY,page_ordinal INTEGER NOT NULL,acquisition_sequence INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS page_revisions(page_id TEXT NOT NULL,revision_id INTEGER NOT NULL,PRIMARY KEY(page_id,revision_id));
 CREATE TABLE IF NOT EXISTS slices(slice_id INTEGER PRIMARY KEY,connection_id TEXT NOT NULL,resource TEXT NOT NULL,start TEXT NOT NULL,end TEXT NOT NULL,kind TEXT NOT NULL,timezone TEXT NOT NULL,UNIQUE(connection_id,resource,start,end,kind,timezone));
 CREATE TABLE IF NOT EXISTS slice_pages(slice_id INTEGER NOT NULL,page_id TEXT NOT NULL,PRIMARY KEY(slice_id,page_id));
@@ -66,12 +68,16 @@ class OuraChannelStore:
             with db:
                 yield db
 
-    def _scope(self, db, connection, *, create=False, allow_purged=False):
-        if connection.source != 'oura' or connection.status != 'active':
+    def _scope(self, db, connection, *, create=False, allow_purged=False, cleanup=False):
+        if connection.source != 'oura' or connection.status not in (('active','purging','purged') if cleanup else ('active',)):
             raise HealthError('CONNECTION_INACTIVE', 'An active Oura connection is required')
         row = db.execute('SELECT * FROM connections WHERE connection_id=?', (connection.connection_id,)).fetchone()
         if row is not None and row['account_id'] != connection.account_id:
             raise HealthError('OWNER_MISMATCH', 'Channel belongs to a different owner')
+        if cleanup:
+            if row is None:
+                db.execute('INSERT INTO connections(connection_id,account_id) VALUES(?,?)', (connection.connection_id,connection.account_id))
+            return None
         if row is not None and row['purged']:
             if allow_purged:
                 return None
@@ -143,6 +149,7 @@ class OuraChannelStore:
             if existing:
                 if existing['connection_id'] != connection.connection_id:
                     raise HealthError('OWNER_MISMATCH', 'Page belongs to a different connection')
+                db.execute('INSERT OR IGNORE INTO page_order VALUES(?,?,?)',(batch.archive_id,context['page_ordinal'],context['acquisition_sequence']))
                 return self._decode(cipher, existing['receipt'])['page']
             db.execute('UPDATE connections SET sequence=MAX(sequence,?) WHERE connection_id=?', (context['acquisition_sequence'],connection.connection_id))
             revisions = []
@@ -170,6 +177,7 @@ class OuraChannelStore:
             page = {'page_id':batch.archive_id,'revision_ids':revisions,'record_count':len(records),'next_token':token}
             receipt = cipher.encrypt(_json({'context':context,'page':page}))
             db.execute('INSERT INTO pages VALUES(?,?,?,?,?)', (batch.archive_id,connection.connection_id,_hash(self._context_scope(context)),_hash(context.get('request_cursor')),receipt))
+            db.execute('INSERT INTO page_order VALUES(?,?,?)',(batch.archive_id,context['page_ordinal'],context['acquisition_sequence']))
             db.executemany('INSERT OR IGNORE INTO page_revisions VALUES(?,?)', ((batch.archive_id,r) for r in evidence_revisions))
             return page
 
@@ -262,11 +270,46 @@ class OuraChannelStore:
                     integrated=max(integrated,row['end'])
             return {'floor':floor,'collected_through':collected,'integrated_through':integrated if integrated != floor else None}
 
+    def reconcile_slices(self, connection):
+        """Rebuild terminal manifests offline after archive/page-commit interruption.
+
+        Scope iteration and per-chain page IDs stay on disk. Receipt validation is
+        identical to normal collection; incomplete or abandoned chains add no range.
+        """
+        after, completed = '', 0
+        while True:
+            terminal = None
+            with tempfile.TemporaryFile(mode='w+t') as page_ids:
+                with self._db() as db:
+                    cipher = self._scope(db,connection)
+                    scope = db.execute('SELECT MIN(scope_hash) FROM pages WHERE connection_id=? AND scope_hash>?',(connection.connection_id,after)).fetchone()[0]
+                    if scope is None:
+                        return completed
+                    after = scope
+                    expected, cursor = 0, None
+                    rows = db.execute('SELECT p.receipt FROM pages p JOIN page_order o USING(page_id) WHERE p.connection_id=? AND p.scope_hash=? ORDER BY o.page_ordinal,o.acquisition_sequence DESC',(connection.connection_id,scope))
+                    for row in rows:
+                        receipt = self._decode(cipher,row['receipt'])
+                        context,page = receipt['context'],receipt['page']
+                        if context['page_ordinal'] != expected or context.get('request_cursor') != cursor:
+                            continue
+                        page_ids.write(page['page_id']+'\n')
+                        expected += 1
+                        cursor = page['next_token']
+                        if cursor is None:
+                            terminal = context
+                            break
+                if terminal is not None:
+                    page_ids.seek(0)
+                    self.complete_slice(connection,terminal['resource'],terminal['start'],terminal['end'],terminal['kind'],terminal['timezone'],(line.strip() for line in page_ids))
+                    completed += 1
+
     def purge(self, connection):
         with self._db() as db:
-            self._scope(db,connection,create=True)
+            self._scope(db,connection,cleanup=True)
             db.execute('DELETE FROM slice_pages WHERE slice_id IN(SELECT slice_id FROM slices WHERE connection_id=?)',(connection.connection_id,))
             db.execute('DELETE FROM page_revisions WHERE page_id IN(SELECT page_id FROM pages WHERE connection_id=?)',(connection.connection_id,))
+            db.execute('DELETE FROM page_order WHERE page_id IN(SELECT page_id FROM pages WHERE connection_id=?)',(connection.connection_id,))
             for table in ('heads','revisions','pages','slices','conflicts'):
                 db.execute('DELETE FROM '+table+' WHERE connection_id=?',(connection.connection_id,))
             db.execute('UPDATE connections SET purged=1 WHERE connection_id=?',(connection.connection_id,))

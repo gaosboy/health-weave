@@ -251,3 +251,30 @@ class ChannelTests(unittest.TestCase):
         coverage = self.store.coverage(self.connection,'heartrate','time','UTC')
         from core.language.models import instant
         self.assertEqual(instant(coverage['collected_through']),'2026-01-01T00:00:00.100000Z')
+
+    def test_offline_reconciliation_restores_terminal_slice_receipts(self):
+        batch, _ = self.page([{'id':'x'}],next_token='opaque')
+        self.page([],ordinal=1,cursor='opaque')
+        self.assertIsNone(self.store.coverage(self.connection,'daily_activity','date','UTC')['floor'])
+        self.assertEqual(self.store.reconcile_slices(self.connection),1)
+        self.assertEqual(self.store.reconcile_slices(self.connection),1)
+        self.assertEqual(self.store.coverage(self.connection,'daily_activity','date','UTC')['collected_through'],'2026-01-02')
+        self.assertIsNone(self.store.coverage(self.connection,'daily_activity','date','UTC')['integrated_through'])
+        self.store.acknowledge(self.connection,self.store.pending(self.connection)[0].revision_id)
+        self.assertEqual(self.store.coverage(self.connection,'daily_activity','date','UTC')['integrated_through'],'2026-01-02')
+
+    def test_offline_reconciliation_does_not_complete_incomplete_chain(self):
+        self.page([],next_token='opaque')
+        self.assertEqual(self.store.reconcile_slices(self.connection),0)
+        self.assertIsNone(self.store.coverage(self.connection,'daily_activity','date','UTC')['floor'])
+
+    def test_cleanup_can_resume_purging_connection_without_payload_key(self):
+        from dataclasses import replace
+        batch, _ = self.page([{'id':'x'}])
+        self.keys.values.clear()
+        self.store.purge(replace(self.connection,status='purging'))
+        self.store.purge(replace(self.connection,status='purging'))
+        self.assertEqual(self.keys.values,{})
+        self.assertEqual(self.store.pending(self.connection),[])
+        with self.assertRaises(HealthError):
+            self.store.ingest(self.connection,batch)
