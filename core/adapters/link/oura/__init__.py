@@ -1,4 +1,4 @@
-"""Binding-only Oura Link. OAuth API v2; authorization schema/component v1."""
+"""Oura authorization, serial channel acquisition, and committed-revision mapping."""
 import base64
 import hashlib
 import json
@@ -7,6 +7,8 @@ import time
 import uuid
 from urllib.parse import urlencode, urlsplit
 from .store import OuraStore
+from .collection import Collector, REGISTRY, describe_resources, consent_scopes
+from .transport import request_raw
 from .oauth import IDENTITY, request, server_profile, callback_error
 from ....language.models import Connection, HealthError
 
@@ -25,16 +27,85 @@ def validate_redirect(uri):
 
 class OuraLink:
     contract_version = '1'
-    version = '1'
+    version = '2'
     source = 'oura'
     synthetic = False
 
-    def __init__(self, paths, archive, *, request=request):
-        self.paths, self.keys, self.request = paths, archive.keys, request
+    def __init__(self, paths, archive, *, request=request, transport=request_raw,
+                 clock=time.monotonic, sleep=time.sleep, wall_clock=time.time,
+                 request_timeout=30, page_bytes=16 * 1024 * 1024, page_limit=10000):
+        self.paths, self.keys, self.request, self.archive = paths, archive.keys, request, archive
+        self.transport, self.clock, self.sleep, self.wall_clock = transport, clock, sleep, wall_clock
+        self.request_timeout, self.page_bytes, self.page_limit = request_timeout, page_bytes, page_limit
+        self._channel = None
 
     def describe(self):
         return {'source': self.source, 'version': self.version, 'synthetic': False, 'oauth': True,
-                'entities': [], 'range': False, 'incremental': False, 'webhook': False}
+                'entities': [], 'range': True, 'incremental': True, 'webhook': False,
+                'channel_model': True, 'resources': describe_resources(), 'api_version': '2.0', 'snapshot': '1.43'}
+
+    def channel_store(self):
+        if self._channel is None:
+            from .channel_store import OuraChannelStore
+            self._channel = OuraChannelStore(self.paths, self.archive)
+        return self._channel
+
+    def collect(self, connection, resource, start, end, kind, timezone, operation_id, commit_guard):
+        self._check_consent(connection, resource)
+        yield from Collector(self).collect(connection, resource, start, end, kind, timezone, operation_id, commit_guard)
+
+    def map_revision(self, revision):
+        from .mapper import map_revision
+        return map_revision(revision)
+
+    def _check_consent(self, connection, resource):
+        if resource not in REGISTRY:
+            raise HealthError('OURA_ITEMS_INVALID', 'Select a supported Oura resource')
+        with self._store().connect() as db:
+            row = db.execute('SELECT granted_scopes FROM bindings WHERE account_id=? AND connection_id=? AND oura_user_id=?',
+                (connection.account_id, connection.connection_id, connection.adapter_account_ref)).fetchone()
+        if row and row['granted_scopes'] is not None:
+            granted = {scope.removeprefix('extapi:') for scope in row['granted_scopes'].split()}
+            if not set(REGISTRY[resource].scopes).issubset(granted):
+                raise HealthError('OURA_SCOPE_REQUIRED', 'Selected Oura resource needs additional consent; authorize explicitly with items')
+
+    def _access_token(self, connection, *, force_refresh=False, rejected_token=None):
+        store = self._store()
+        attempt = str(uuid.uuid4())
+        with store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row = db.execute('SELECT * FROM bindings WHERE account_id=? AND connection_id=? AND oura_user_id=?',
+                (connection.account_id, connection.connection_id, connection.adapter_account_ref)).fetchone()
+            if row is None or row['status'] != 'active':
+                raise HealthError('AUTHORIZATION_UNAVAILABLE', 'An active Oura binding is required for this owner and connection')
+            tokens = store.decrypt(row['tokens'])
+            if tokens.get('_refresh_attempt'):
+                raise HealthError('OURA_REAUTHORIZE_REQUIRED', 'Previous single-use refresh outcome is uncertain; authorize again')
+            if ((not force_refresh or (rejected_token is not None and rejected_token != tokens['access_token']))
+                    and row['expires_at'] > self.wall_clock() + 30):
+                return tokens['access_token']
+            app = db.execute('SELECT * FROM applications WHERE client_id=?', (row['client_id'],)).fetchone()
+            tokens['_refresh_attempt'] = attempt
+            # Commit the consumption marker before contacting the one-use token endpoint.
+            db.execute('UPDATE bindings SET tokens=? WHERE connection_id=?', (store.encrypt(tokens), connection.connection_id))
+        profile = server_profile(row['authorization_server'])
+        replacement = self.request(profile['token'], form=dict(grant_type='refresh_token',
+            refresh_token=tokens['refresh_token'], client_id=row['client_id'], client_secret=store.decrypt(app['secret'])))
+        self._validate_tokens(replacement)
+        replacement = {key: replacement[key] for key in ('access_token', 'refresh_token', 'token_type', 'expires_in', 'scope') if key in replacement}
+        replacement['received_at'] = self.wall_clock()
+        with store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            current = db.execute('SELECT * FROM bindings WHERE account_id=? AND connection_id=? AND oura_user_id=?',
+                (connection.account_id, connection.connection_id, connection.adapter_account_ref)).fetchone()
+            if (current is None or current['status'] != 'active' or current['client_id'] != row['client_id']
+                    or current['authorization_server'] != row['authorization_server']
+                    or store.decrypt(current['tokens']).get('_refresh_attempt') != attempt):
+                raise HealthError('OURA_REAUTHORIZE_REQUIRED', 'Oura binding changed during refresh; authorize again')
+            scopes = replacement.get('scope', current['granted_scopes'])
+            db.execute('UPDATE bindings SET tokens=?,expires_at=?,granted_scopes=? WHERE connection_id=?',
+                (store.encrypt(replacement), replacement['received_at'] + replacement['expires_in'], scopes, connection.connection_id))
+        return replacement['access_token']
 
     def _store(self):
         return OuraStore(self.paths, self.keys)
@@ -48,9 +119,10 @@ class OuraLink:
     def normalize(self, connection, batch):
         raise HealthError('SYNC_UNSUPPORTED', 'Oura health mapping is not implemented')
 
-    def prepare(self, actor, owner, *, client_id, redirect_uri, client_secret=None, authorization_server='modern'):
+    def prepare(self, actor, owner, *, client_id, redirect_uri, client_secret=None, authorization_server='modern', items=None):
         validate_redirect(redirect_uri)
         profile = server_profile(authorization_server)
+        wire_scopes = consent_scopes(items, authorization_server)
         if not isinstance(client_id, str) or not client_id.strip():
             raise HealthError('INVALID_APPLICATION', 'Client ID is required')
         client_id = client_id.strip()
@@ -75,10 +147,10 @@ class OuraLink:
             db.execute("UPDATE sessions SET status='expired',verifier=NULL WHERE status='waiting' AND expires_at<?", (created,))
             db.execute('INSERT INTO sessions(session_id,actor_account_id,account_id,client_id,redirect_uri,state_hash,verifier,tokens,created_at,expires_at,status,connection_id,authorization_server,requested_scopes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                        (session_id, actor, owner, client_id, redirect_uri, hashlib.sha256(state.encode()).hexdigest(),
-                        store.encrypt(verifier), None, created, created + 600, 'waiting', None, authorization_server, profile['personal_scope']))
+                        store.encrypt(verifier), None, created, created + 600, 'waiting', None, authorization_server, wire_scopes))
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
         url = profile['authorize'] + '?' + urlencode(dict(response_type='code', client_id=client_id,
-            redirect_uri=redirect_uri, scope=profile['personal_scope'], state=state, code_challenge=challenge, code_challenge_method='S256'))
+            redirect_uri=redirect_uri, scope=wire_scopes, state=state, code_challenge=challenge, code_challenge_method='S256'))
         return {'session_id': session_id, 'authorization_url': url, 'redirect_uri': redirect_uri, 'expires_in': 600, 'account_id': owner, 'actor_account_id': actor, 'authorization_server': authorization_server, 'expected_issuer': profile['issuer']}
 
     def _session(self, db, actor, owner, session_id):
