@@ -49,12 +49,11 @@ class CollectorTests(unittest.TestCase):
         first = next(iterator)
         self.assertEqual(len(self.calls), 1)
         self.assertEqual(first['count'], 0)
-        from core.language.models import ArchivedBatch
         batches = list(self.runtime.archive.batches(self.connection))
         self.assertEqual(self.runtime.archive.read(batches[0], self.connection), self.page(next_token='next').body)
         self.assertEqual(len(list(iterator)), 2)
         queries = [parse_qs(urlsplit(x[0]).query) for x in self.calls]
-        self.assertEqual(queries[0]['end_date'], ['2026-01-21'])
+        self.assertEqual(queries[0]['end_date'], ['2026-01-22'])
         self.assertEqual(queries[1]['start_date'], ['2026-01-01'])
         self.assertEqual(queries[1]['next_token'], ['next'])
         self.assertEqual(queries[2]['start_date'], ['2026-01-22'])
@@ -89,7 +88,7 @@ class CollectorTests(unittest.TestCase):
         list(self.collect(end='2026-01-03'))
         self.assertEqual(len(self.calls), 3)
         query = parse_qs(urlsplit(self.calls[1][0]).query)
-        self.assertEqual(query['end_date'], ['2026-01-01'])
+        self.assertEqual(query['end_date'], ['2026-01-02'])
     def test_explicit_consent_adds_health_scope_with_identity(self):
         session = self.link.prepare('caller', 'owner', client_id='synthetic-client', client_secret='synthetic-secret', redirect_uri='http://localhost:8765/oura/callback', items=('sleep','heartrate'))
         scopes = parse_qs(urlsplit(session['authorization_url']).query)['scope'][0].split()
@@ -115,16 +114,15 @@ class CollectorTests(unittest.TestCase):
         from unittest.mock import patch
         from core.adapters.link.oura.transport import request_raw
         class Response:
-            code = 200
+            status = 200
             headers = {'Content-Length':'3'}
             def __enter__(self): return self
             def __exit__(self,*args): pass
             def read1(self,n):
                 self.headers = {'Content-Length':'3'}
                 return b''
-        class Opener:
-            def open(self,*args,**kwargs): return Response()
-        with patch('core.adapters.link.oura.transport.build_opener', return_value=Opener()):
+        with patch('core.adapters.link.oura.transport._DeadlineHTTPSConnection') as connection:
+            connection.return_value.getresponse.return_value = Response()
             with self.assertRaises(HealthError) as failure:
                 request_raw('https://api.ouraring.com/v2/usercollection/sleep', token='synthetic')
             self.assertEqual(failure.exception.code, 'OURA_NETWORK_UNAVAILABLE')
@@ -144,12 +142,10 @@ class CollectorTests(unittest.TestCase):
         self.responses = [self.page()]
         with self.assertRaises(HealthError) as failure: list(self.collect(end='2026-01-02'))
         self.assertEqual(failure.exception.code, 'OURA_REQUEST_TIMEOUT')
-    def test_transport_wrapped_timeout_classifies_for_bisection(self):
+    def test_transport_timeout_classifies_for_bisection(self):
         from unittest.mock import patch
-        from urllib.error import URLError
         from core.adapters.link.oura.transport import request_raw
-        with patch('core.adapters.link.oura.transport.build_opener') as build:
-            build.return_value.open.side_effect = URLError(TimeoutError())
+        with patch('core.adapters.link.oura.transport._DeadlineHTTPSConnection', side_effect=TimeoutError()):
             with self.assertRaises(HealthError) as failure:
                 request_raw('https://api.ouraring.com/v2/usercollection/sleep', token='synthetic')
             self.assertEqual(failure.exception.code, 'OURA_REQUEST_TIMEOUT')
@@ -165,3 +161,12 @@ class CollectorTests(unittest.TestCase):
             list(self.collect('heartrate', start='2026-01-01T00:00:00Z', end='2026-01-01T00:01:30Z',kind='time'))
         self.assertEqual(failure.exception.code, 'OURA_PAGE_TOO_LARGE')
         self.assertEqual(len(self.calls), 1)
+    def test_shared_date_boundary_retains_complete_returned_records(self):
+        self.responses = [self.page([{'id':'boundary','day':'2026-01-02','steps':3}])]
+        pages = list(self.collect(end='2026-01-02'))
+        pending = self.link.channel_store().pending(self.connection)
+        self.assertEqual(pages[0]['count'], 1)
+        self.assertEqual(pending[0].payload['day'], '2026-01-02')
+        coverage = self.link.channel_store().coverage(self.connection,'daily_activity','date','UTC')
+        self.assertEqual(coverage['collected_through'], '2026-01-02')
+        self.assertEqual(parse_qs(urlsplit(self.calls[0][0]).query)['end_date'], ['2026-01-02'])

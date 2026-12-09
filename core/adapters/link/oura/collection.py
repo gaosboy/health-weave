@@ -75,8 +75,10 @@ def _filters(resource, lower, upper, kind, timezone):
     if resource.window == 'snapshot':
         return {}
     if resource.window == 'date':
-        # Oura date filters have inclusive ends; public windows are exclusive.
-        return {'start_date': lower.isoformat(), 'end_date': (upper - timedelta(days=1)).isoformat()}
+        # The snapshot does not specify end inclusivity. Share the logical end
+        # with the next slice: exclusive servers lose no final date, inclusive
+        # servers return overlap retained completely and deduplicated by identity.
+        return {'start_date': lower.isoformat(), 'end_date': upper.isoformat()}
     if kind == 'date':
         zone = ZoneInfo(timezone)
         lower = datetime.combine(lower, datetime.min.time(), zone)
