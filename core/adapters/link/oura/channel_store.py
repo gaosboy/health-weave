@@ -83,7 +83,7 @@ class OuraChannelStore:
                 return None
             raise HealthError('CONNECTION_PURGED', 'Connection health data has been purged')
         # Existing state must never trigger generation of a replacement key.
-        has_archive = any(self.archive._directory(connection).glob('*.enc'))
+        has_archive = self.archive.has_evidence(connection) if row is None else False
         if row is None and not create and not has_archive:
             return None
         cipher = Fernet(self.archive.keys.get(connection.connection_id, create=create and row is None and not has_archive))

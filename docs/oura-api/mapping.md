@@ -8,6 +8,8 @@ SignalSeries payloads contain at most 256 typed SignalSample values. Chunks have
 
 Daily records expose source reporting dates, with source timestamps and offsets in encrypted lineage. Unoffset enhanced-tag times remain typed local strings and do not become invented instants. Source IDs and all immutable revision/archive/hash references stay in lineage. Public payloads contain typed health/device data rather than raw platform JSON. Personal email remains channel-only.
 
+The current tuple-based mapper supports at most 4,096 projections and 32,768 decoded numeric/classification/stage positions per source record. A preflight additionally bounds source traversal to 65,536 container entries, 16,384 field-name characters and 32 nesting levels. It counts dense stage runs without building interval lists, and checks these budgets before public projection/sample construction. Oversized records raise safe `MAPPING_BUDGET`; their full channel revision and raw evidence remain durable, integration stays pending and no partial projection set is committed. This is an explicit supported-record limit, not truncated collection. Coverage classification is computed once per revision, and mapping stays synchronous on the collector/integration thread.
+
 ## daily_activity
 
 Source schema: `PublicDailyActivity`.

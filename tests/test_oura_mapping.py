@@ -266,6 +266,71 @@ class OriginProjectionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             Projection('bpm', 'observation', p.payload, origin_identity={'raw': 'payload'})
 
+class MappingBudgetTests(unittest.TestCase):
+    def test_alternating_stage_budget_fails_before_projection_construction(self):
+        from unittest.mock import patch
+        from core.language.models import HealthError
+        data = dict(id='dense',day='2026-01-01',sleep_phase_30_sec='12'*2500)
+        with patch('core.adapters.link.oura.mapper.Projection',side_effect=AssertionError('Preflight must reject before allocating projections')):
+            with self.assertRaises(HealthError) as failure:
+                map_revision(revision('sleep',data))
+        self.assertEqual(failure.exception.code,'MAPPING_BUDGET')
+        self.assertNotIn(data['sleep_phase_30_sec'],str(failure.exception))
+
+    def test_numeric_series_budget_fails_before_allocating_samples(self):
+        from unittest.mock import patch
+        from core.language.models import HealthError
+        data = dict(id='dense',day='2026-01-01',heart_rate={'interval':1,'timestamp':'2026-01-01T00:00:00Z','items':[60]*100000})
+        with patch('core.adapters.link.oura.mapper.SignalSample',side_effect=AssertionError('Oversized series must not materialize samples')):
+            with self.assertRaises(HealthError) as failure:
+                map_revision(revision('sleep',data))
+        self.assertEqual(failure.exception.code,'MAPPING_BUDGET')
+
+    def test_coverage_traversal_is_constant_per_revision_in_serial_mapping(self):
+        import threading
+        from unittest.mock import patch
+        from core.adapters.link.oura import mapper
+        original = mapper.mapping_coverage
+        traversals = []
+        calling_thread = threading.get_ident()
+        def bounded_coverage(resource,payload):
+            traversals.append(threading.get_ident())
+            if len(traversals)>1:
+                raise AssertionError('Coverage must be computed once per revision')
+            return original(resource,payload)
+        with patch.object(mapper,'mapping_coverage',side_effect=bounded_coverage):
+            result = map_revision(revision('sleep',dict(id='s',sleep_phase_30_sec='12'*120)))
+        self.assertEqual(len(result),241)
+        self.assertEqual(traversals,[calling_thread])
+
+
+class NormalRecordBudgetTests(unittest.TestCase):
+    def test_full_day_supported_signal_resolutions_map_without_truncation(self):
+        payload = dict(id='normal-long-sleep',day='2026-01-02',
+                       bedtime_start='2026-01-01T00:00:00Z',bedtime_end='2026-01-02T00:00:00Z',
+                       sleep_phase_30_sec='12'*1440,sleep_phase_5_min='34'*144,
+                       movement_30_sec='1234'*720,
+                       heart_rate={'interval':300,'timestamp':'2026-01-01T00:00:00Z','items':[60]*288})
+        mapped = map_revision(revision('sleep',payload))
+        stages = [p for p in mapped if p.entity_type == 'sleep_stage_interval']
+        series = [p for p in mapped if p.entity_type == 'signal_series']
+        self.assertEqual(len(stages),3168)
+        self.assertEqual(sum(len(p.payload.samples) for p in series),3168)
+        self.assertEqual(stages[-1].end,'2026-01-02T00:00:00+00:00')
+
+
+class ProjectionBudgetAccountingTests(unittest.TestCase):
+    def test_preflight_includes_fixed_parent_and_assessment_projections(self):
+        from core.adapters.link.oura import mapper
+        from unittest.mock import patch
+        from core.language.models import HealthError
+        with patch.object(mapper,'MAX_PROJECTIONS',4):
+            self.assertEqual(len(map_revision(revision('sleep',{'id':'s','sleep_phase_30_sec':'121'}))),4)
+            with patch.object(mapper,'Projection',side_effect=AssertionError('Parent must fit the preflight budget too')):
+                with self.assertRaises(HealthError) as failure:
+                    map_revision(revision('sleep',{'id':'s','sleep_phase_30_sec':'121','efficiency':90}))
+            self.assertEqual(failure.exception.code,'MAPPING_BUDGET')
+
 
 if __name__ == '__main__':
     unittest.main()

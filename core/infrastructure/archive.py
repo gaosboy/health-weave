@@ -2,6 +2,8 @@ import base64
 from dataclasses import asdict
 import hashlib
 import json
+import os
+from pathlib import Path
 import uuid
 from cryptography.fernet import Fernet, InvalidToken
 from .files import atomic_write
@@ -15,16 +17,34 @@ class ArchiveStore:
     def _directory(self, connection):
         return self.paths.data / 'archive' / safe_id(connection.source) / safe_id(connection.connection_id)
 
+    def evidence_paths(self, connection):
+        """Stream directory entries without glob's eager filename snapshot."""
+        try:
+            entries = os.scandir(self._directory(connection))
+        except FileNotFoundError:
+            return
+        except OSError:
+            raise HealthError('ARCHIVE_UNAVAILABLE', 'Archive directory cannot be read', retryable=True) from None
+        with entries:
+            for entry in entries:
+                if entry.name.endswith('.enc'):
+                    yield Path(entry.path)
+
+    def has_evidence(self, connection):
+        paths = self.evidence_paths(connection)
+        try:
+            return next(paths, None) is not None
+        finally:
+            paths.close()
+
     def write(self, connection, payload, context=None):
         if getattr(self.keys, 'demo_only', False) and connection.source not in ('demo', 'demo-secondary'):
             raise HealthError('DEMO_ONLY', 'Demo file keys only support built-in synthetic sources')
         directory = self._directory(connection)
-        # A lost key must never be replaced when prior evidence already exists.
-        create = not directory.exists() or not any(directory.glob('*.enc'))
-        # A sequenced channel acquisition allocates its key before the request.
-        # Losing that key during the request must not initialize a replacement.
-        if context is not None and 'acquisition_sequence' in context:
-            create = False
+        # A sequenced channel acquisition allocates its key before the request,
+        # so it neither scans old evidence nor recreates a lost in-flight key.
+        # Unsequenced callers may initialize only when no prior evidence exists.
+        create = False if context is not None and 'acquisition_sequence' in context else not self.has_evidence(connection)
         key = self.keys.get(connection.connection_id, create=create)
         batch = ArchivedBatch(str(uuid.uuid4()), connection.account_id, connection.connection_id, connection.source, hashlib.sha256(payload).hexdigest(), now())
         envelope = {'batch': asdict(batch), 'payload': base64.b64encode(payload).decode()}
@@ -80,7 +100,7 @@ class ArchiveStore:
 
     def scan(self, connection):
         """Yield independent archive references or safe integrity errors."""
-        for path in self._directory(connection).glob('*.enc'):
+        for path in self.evidence_paths(connection):
             try:
                 yield self._decode(path, connection)[0]
             except HealthError as error:

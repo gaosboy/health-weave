@@ -6,6 +6,7 @@ and unrecognized encodings stay exclusively in the private channel store.
 """
 from datetime import datetime, timedelta
 from itertools import groupby
+from ....language.models import HealthError
 
 from ....language.health.entities import (
     Annotation, DailyActivity, DeviceObservation, DeviceSnapshot, EntityRelation,
@@ -18,6 +19,13 @@ from ....language.health.entities import (
 
 MAPPER_VERSION = '1'
 CHANNEL_SCHEMA_VERSION = 'oura-openapi-1.43'
+# Tuple outputs remain bounded even for an adversarial record inside a bounded
+# HTTP page. Oversized records stay archived/channel-persisted and pending.
+MAX_PROJECTIONS = 4096
+MAX_DECODED_SAMPLES = 32768
+MAX_MAPPING_WORK = 65536
+MAX_FIELD_NAME_CHARACTERS = 16384
+MAX_SOURCE_DEPTH = 32
 
 # Snapshot-reviewed inventory. Paths include each nested leaf and array item;
 # classifications describe supported encodings, with actual coverage below.
@@ -193,6 +201,77 @@ def _contributors(data, names, system):
     return tuple(Score(system, key, values[key], state='explicit_null' if values[key] is None else 'present') for key in names if key in values)
 
 
+def _budget_failure():
+    raise HealthError('MAPPING_BUDGET', 'Oura record exceeds the supported mapping work budget')
+
+
+def _preflight_budget(resource, data):
+    # Iterator frames bound traversal memory by depth, never number of siblings.
+    # Count container entries before visiting them, so huge arrays fail before
+    # constructing samples, intervals or a second copy of their contents.
+    frames, work, name_characters = [iter((data,))], 0, 0
+    while frames:
+        try:
+            value = next(frames[-1])
+        except StopIteration:
+            frames.pop()
+            continue
+        if isinstance(value, (dict, list)):
+            work += len(value)
+            if work > MAX_MAPPING_WORK or len(frames) > MAX_SOURCE_DEPTH:
+                _budget_failure()
+            if isinstance(value, dict):
+                name_characters += sum(len(key) for key in value)
+                if name_characters > MAX_FIELD_NAME_CHARACTERS:
+                    _budget_failure()
+                frames.append(iter(value.values()))
+            else:
+                frames.append(iter(value))
+    fixed_projections = 1
+    if resource == 'sleep':
+        fixed_projections += int(any(key in data for key in ('efficiency','sleep_score_delta','readiness_score_delta')))
+        fixed_projections += sum(data.get(key) is not None for key in ('average_breath','average_heart_rate','lowest_heart_rate','average_hrv'))
+        readiness = data.get('readiness')
+        if isinstance(readiness, dict):
+            fixed_projections += 1 + sum(readiness.get(key) is not None for key in ('temperature_deviation','temperature_trend_deviation'))
+    elif resource == 'daily_readiness':
+        fixed_projections += sum(data.get(key) is not None for key in ('temperature_deviation','temperature_trend_deviation'))
+    elif resource == 'workout':
+        fixed_projections += sum(data.get(key) is not None for key in ('calories','distance'))
+    elif resource == 'daily_spo2':
+        aggregate = data.get('spo2_percentage')
+        fixed_projections += int(isinstance(aggregate,dict) and aggregate.get('average') is not None)
+        fixed_projections += int(data.get('breathing_disturbance_index') is not None)
+    elif resource == 'daily_cardiovascular_age':
+        fixed_projections = sum(data.get(key) is not None for key in ('vascular_age','pulse_wave_velocity'))
+    samples, variable_projections = 0, fixed_projections
+    for key in ('heart_rate', 'hrv', 'heart_rate_variability', 'motion_count', 'met'):
+        value = data.get(key)
+        if isinstance(value, dict) and isinstance(value.get('items'), list):
+            count = len(value['items'])
+            samples += count
+            variable_projections += (count + MAX_SIGNAL_SAMPLES - 1) // MAX_SIGNAL_SAMPLES
+    for key in ('sleep_phase_30_sec', 'sleep_phase_5_min', 'movement_30_sec', 'class_5_min'):
+        value = data.get(key)
+        if not isinstance(value, str):
+            continue
+        samples += len(value)
+        if samples > MAX_DECODED_SAMPLES:
+            _budget_failure()
+        if key.startswith('sleep_phase'):
+            previous = None
+            for code in value:
+                if code != previous:
+                    variable_projections += 1
+                    previous = code
+                    if variable_projections > MAX_PROJECTIONS:
+                        _budget_failure()
+        else:
+            variable_projections += (len(value) + MAX_SIGNAL_SAMPLES - 1) // MAX_SIGNAL_SAMPLES
+    if samples > MAX_DECODED_SAMPLES or variable_projections > MAX_PROJECTIONS:
+        _budget_failure()
+
+
 def map_revision(revision):
     """Map a committed full-object channel revision, never a network response."""
     resource, data = revision.resource, revision.payload
@@ -200,6 +279,8 @@ def map_revision(revision):
         raise ValueError('Unsupported Oura channel resource/payload')
     if getattr(revision, 'lifecycle', 'active') == 'deleted' or (resource == 'sleep' and data.get('type') == 'deleted'):
         return ()
+    _preflight_budget(resource, data)
+    coverage = mapping_coverage(resource, data)
     source = {
         'source': 'oura', 'account_id': revision.account_id,
         'connection_id': revision.connection_id, 'resource': resource,
@@ -226,9 +307,11 @@ def map_revision(revision):
 
     def add(child, kind, payload, *, begin=start, finish=end, paths=None, value_path=None,
             original_unit=None, formula=None):
+        if len(result) >= MAX_PROJECTIONS:
+            _budget_failure()
         selected = paths or sorted(known_fields | {path for path in MAPPING_INVENTORY[resource]['fields'] if '[]' not in path})
         states = {path: _state(data, path) for path in selected}
-        lineage = {'source': dict(source), 'coverage': mapping_coverage(resource, data)}
+        lineage = {'source': dict(source), 'coverage': coverage}
         for path in selected:
             lineage[path] = {'path': '/' + path.replace('.', '/'), **source}
         aliases = {

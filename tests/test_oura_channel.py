@@ -303,16 +303,26 @@ class ChannelTests(unittest.TestCase):
         path = self.archive._directory(self.connection) / (batch.archive_id + '.enc')
         class RemainingNotVisited(Exception):
             pass
-        class LazyDirectory:
-            def glob(self, pattern):
-                yield path
+        import os
+        with os.scandir(path.parent) as entries:
+            entry = next(item for item in entries if item.name == path.name)
+        class LazyEntries:
+            def __enter__(self):
+                return self
+            def __exit__(self,*args):
+                return False
+            def __iter__(self):
+                yield entry
                 raise RemainingNotVisited()
         from unittest.mock import patch
-        with patch.object(self.archive,'_directory',return_value=LazyDirectory()):
+        with patch('core.infrastructure.archive.os.scandir',return_value=LazyEntries()):
             scan = self.archive.scan(self.connection)
             self.assertEqual(next(scan),batch)
             with self.assertRaises(RemainingNotVisited):
                 next(scan)
+            # Existence checks stop after the first entry instead of requesting
+            # the deliberately inaccessible remainder of the directory.
+            self.assertTrue(self.archive.has_evidence(self.connection))
 
     def test_recovery_finds_complete_chain_before_newer_incomplete_retry(self):
         self.page([],next_token='old')
@@ -345,3 +355,29 @@ class ChannelTests(unittest.TestCase):
         self.assertEqual(coverage,dict(floor='2026-01-01T00:00:00.000000Z',
                                     collected_through='2026-01-01T00:00:00.200000Z',
                                     integrated_through='2026-01-01T00:00:00.200000Z'))
+
+    def test_existing_channel_reads_do_not_enumerate_archive_names(self):
+        self.page([{'id':'x'}])
+        from unittest.mock import patch
+        with patch.object(self.archive,'_directory',side_effect=AssertionError('Existing channel state must not rescan archives')):
+            self.assertEqual(self.store.pending(self.connection)[0].upstream_id,'x')
+            self.assertEqual(self.store.allocate(self.connection),2)
+
+    def test_sequenced_archive_write_skips_archive_name_enumeration(self):
+        self.page([{'id':'x'}])
+        sequence = self.store.allocate(self.connection)
+        from unittest.mock import patch
+        with patch('os.scandir',side_effect=AssertionError('Sequenced writes must not rescan archives')):
+            batch = self.archive.write(self.connection,b'{"data":[]}',context={'acquisition_sequence':sequence})
+        self.assertEqual(self.archive.read(batch,self.connection),b'{"data":[]}')
+
+    def test_mapping_budget_retains_exact_evidence_and_pending_revision(self):
+        from core.adapters.link.oura.mapper import map_revision
+        payload = {'id':'dense','day':'2026-01-01','sleep_phase_30_sec':'12'*2500}
+        batch,_ = self.page([payload],resource='sleep')
+        committed = self.store.pending(self.connection)[0]
+        with self.assertRaises(HealthError) as failure:
+            map_revision(committed)
+        self.assertEqual(failure.exception.code,'MAPPING_BUDGET')
+        self.assertEqual(self.store.pending(self.connection),[committed])
+        self.assertEqual(json.loads(self.archive.read(batch,self.connection))['data'][0],payload)
