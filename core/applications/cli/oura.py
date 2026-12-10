@@ -147,8 +147,8 @@ def bind(runtime, *, actor=None, account_id=None, port=8765, timeout=600, author
             read('Follow the guide to create an application, then press Enter to continue (Ctrl-C to cancel): ')
         client_id = read('Paste Client ID (App ID): ').strip()
         client_secret = enter_secret()
-    mode = authorization_server or (selected['authorization_server'] if selected else 'modern')
-    display(f'Authorization server: {mode} (use modern for new applications; legacy applications can use --oauth-server legacy)', 'muted')
+    mode = authorization_server or 'legacy'
+    display(f'Authorization server: {mode} (default: Cloud consent; use --oauth-server modern only when required by your application)', 'muted')
     display(f'Register this exact Redirect URI in your Oura application: {redirect_uri}', 'warning')
     while True:
         confirmation = 'masked Secret and callback URI' if client_secret is not None else 'callback URI'

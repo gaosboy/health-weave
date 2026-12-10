@@ -179,7 +179,7 @@ class OuraTests(unittest.TestCase):
             self.finish(ops, session)
         self.assertEqual(self.platform.calls, [])
 
-    def test_known_missing_personal_scope_rejects_binding(self):
+    def test_scope_metadata_does_not_override_successful_identity_lookup(self):
         ops = self.setup_ops()
         original = self.platform
         def partial(url, **kwargs):
@@ -188,10 +188,10 @@ class OuraTests(unittest.TestCase):
                 result['scope'] = 'daily'
             return result
         self.link.request = partial
-        with self.assertRaises(HealthError) as error:
-            self.finish(ops, self.prepare(ops))
-        self.assertEqual(error.exception.code, 'OAUTH_SCOPE_REQUIRED')
-        self.assertEqual(ops.connections.list(), [])
+        connection = self.finish(ops, self.prepare(ops))
+        self.assertEqual(connection.source, 'oura')
+        self.assertEqual(len(self.platform.calls), 2)
+        self.assertEqual(ops.authorization.status('oura')[0]['granted_scopes'], 'daily')
 
     def test_generic_connect_cannot_leave_a_row_blocking_oauth(self):
         ops = self.setup_ops()
@@ -265,3 +265,48 @@ class OuraTests(unittest.TestCase):
         self.assertEqual(result['status'], 'succeeded')
         self.assertEqual(len(result['connections']), 1)
         self.assertEqual(result['errors'], [])
+
+
+    def test_identity_denial_still_prevents_binding_with_nonpersonal_scope_metadata(self):
+        ops = self.setup_ops()
+        original = self.platform
+        def denied(url, **kwargs):
+            if kwargs.get('form'):
+                return {**original(url, **kwargs), 'scope': 'openid'}
+            raise HealthError('OAUTH_FORBIDDEN', 'Synthetic identity endpoint refused access')
+        self.link.request = denied
+        with self.assertRaises(HealthError) as error:
+            self.finish(ops, self.prepare(ops))
+        self.assertEqual(error.exception.code, 'OAUTH_FORBIDDEN')
+        self.assertEqual(ops.connections.list(), [])
+
+    def test_bind_then_cli_sync_checks_actual_resource_access_despite_oidc_scope(self):
+        import contextlib
+        import io
+        from unittest.mock import patch
+        from core.applications.cli.main import main
+        from core.adapters.link.oura.transport import RawResponse
+
+        ops = self.setup_ops()
+        original = self.platform
+        self.link.request = lambda url, **kw: (
+            {**original(url, **kw), 'scope': 'openid offline_access'}
+            if kw.get('form') else original(url, **kw))
+        self.finish(ops, self.prepare(ops))
+        calls = []
+        for status in (200, 403):
+            with self.subTest(status=status):
+                def transport(url, **kw):
+                    calls.append(url)
+                    return RawResponse(status, {}, b'{"data":[],"next_token":null}')
+                self.link.transport = transport
+                output = io.StringIO()
+                with patch('core.applications.cli.main.bootstrap', return_value=self.runtime), contextlib.redirect_stdout(output):
+                    code = main(['oura', 'sync', '--mode', 'range', '--start', '2026-01-01',
+                                 '--end', '2026-01-01', '--items', 'daily_activity'])
+                result = json.loads(output.getvalue())['result']
+                self.assertEqual(code, 0 if status == 200 else 1, result)
+                self.assertEqual(result['items'][0]['pages'], 1 if status == 200 else 0)
+                self.assertEqual([error['code'] for error in result['errors']],
+                                 [] if status == 200 else ['OURA_RESOURCE_FORBIDDEN'])
+        self.assertEqual(len(calls), 2)

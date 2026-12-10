@@ -27,7 +27,7 @@ def validate_redirect(uri):
 
 class OuraLink:
     contract_version = '1'
-    version = '3'
+    version = '4'
     mapper_version = '1'
     source = 'oura'
     synthetic = False
@@ -63,13 +63,8 @@ class OuraLink:
     def _check_consent(self, connection, resource):
         if resource not in REGISTRY:
             raise HealthError('OURA_ITEMS_INVALID', 'Select a supported Oura resource')
-        with self._store().connect() as db:
-            row = db.execute('SELECT granted_scopes FROM bindings WHERE account_id=? AND connection_id=? AND oura_user_id=?',
-                (connection.account_id, connection.connection_id, connection.adapter_account_ref)).fetchone()
-        if row and row['granted_scopes'] is not None:
-            granted = {scope.removeprefix('extapi:') for scope in row['granted_scopes'].split()}
-            if not set(REGISTRY[resource].scopes).issubset(granted):
-                raise HealthError('OURA_SCOPE_REQUIRED', 'Selected Oura resource needs additional consent; run health-weave oura bind and choose access on the Oura consent page')
+        # OAuth/OIDC scope metadata can describe a different permission layer.
+        # The requested API checks actual consent; retain raw grants for audit.
 
     def _access_token(self, connection, *, force_refresh=False, rejected_token=None):
         store = self._store()
@@ -121,7 +116,7 @@ class OuraLink:
     def normalize(self, connection, batch):
         raise HealthError('SYNC_UNSUPPORTED', 'Oura health mapping is not implemented')
 
-    def prepare(self, actor, owner, *, client_id, redirect_uri, client_secret=None, authorization_server='modern'):
+    def prepare(self, actor, owner, *, client_id, redirect_uri, client_secret=None, authorization_server='legacy'):
         validate_redirect(redirect_uri)
         profile = server_profile(authorization_server)
         if not isinstance(client_id, str) or not client_id.strip():
@@ -218,8 +213,8 @@ class OuraLink:
                 return None
         if tokens['received_at'] + tokens['expires_in'] <= time.time():
             raise HealthError('AUTHORIZATION_EXPIRED', 'Saved access token expired; authorize again')
-        if 'scope' in tokens and not {'personal', 'extapi:personal'}.intersection(tokens['scope'].split()):
-            raise HealthError('OAUTH_SCOPE_REQUIRED', 'Grant personal permission to identify the Oura user; authorize again')
+        # Scope metadata is not proof of endpoint access. Confirm identity with
+        # Oura before binding; a real denial or invalid ID still fails safely.
         info = self.request(IDENTITY, token=tokens['access_token'])
         user = info.get('id')
         if not isinstance(user, str) or not user or len(user) > 256:

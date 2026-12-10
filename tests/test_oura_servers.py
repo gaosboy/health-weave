@@ -13,7 +13,9 @@ from core.language.models import HealthError
 class OuraServerTests(unittest.TestCase):
     setUp = fixture.OuraTests.setUp
     setup_ops = fixture.OuraTests.setup_ops
-    prepare = fixture.OuraTests.prepare
+    def prepare(self, ops, owner='self'):
+        return ops.authorization.prepare('oura', account_id=owner, client_id='synthetic-client',
+            client_secret='synthetic-secret', redirect_uri='http://localhost:8765/oura/callback', authorization_server='modern')
     finish = fixture.OuraTests.finish
     def test_new_portal_uses_matching_authorization_and_token_server(self):
         ops = self.setup_ops()
@@ -225,10 +227,8 @@ class OuraServerTests(unittest.TestCase):
         self.assertEqual(status['scope_request_mode'], 'user_choice')
         self.assertEqual(status['granted_scopes'], 'extapi:personal extapi:daily')
         self.link._check_consent(connection, 'sleep')
-        with self.assertRaises(HealthError) as error:
-            self.link._check_consent(connection, 'heartrate')
-        self.assertEqual(error.exception.code, 'OURA_SCOPE_REQUIRED')
-        self.assertNotIn('with items', str(error.exception))
+        self.link._check_consent(connection, 'heartrate')
+        self.assertEqual(ops.authorization.status('oura')[0]['granted_scopes'], 'extapi:personal extapi:daily')
 
     def test_unknown_grants_stay_unknown_under_user_choice(self):
         ops = self.setup_ops()
@@ -237,3 +237,16 @@ class OuraServerTests(unittest.TestCase):
         self.assertEqual(status['requested_scopes'], '')
         self.assertIsNone(status['granted_scopes'])
         self.link._check_consent(connection, 'heartrate')
+
+
+    def test_default_authorization_matches_cloud_reference_and_token_pair(self):
+        ops = self.setup_ops()
+        session = ops.authorization.prepare('oura', client_id='synthetic-client', client_secret='synthetic-secret',
+            redirect_uri='http://localhost:8765/oura/callback')
+        url = urlsplit(session['authorization_url'])
+        self.assertEqual((url.scheme, url.netloc, url.path), ('https', 'cloud.ouraring.com', '/oauth/authorize'))
+        query = parse_qs(url.query, keep_blank_values=True)
+        self.assertEqual(set(query), {'response_type','client_id','redirect_uri','state','code_challenge','code_challenge_method'})
+        self.assertEqual(query['code_challenge_method'], ['S256'])
+        self.finish(ops, session)
+        self.assertEqual(self.platform.calls[0][0], 'https://api.ouraring.com/oauth/token')

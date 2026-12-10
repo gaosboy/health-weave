@@ -24,7 +24,7 @@
 <section id="complete"><h2><small>04 / CONNECTED</small>看到“绑定成功”后即可关闭页面</h2><p>成功页只在授权保存和本地连接确认完成后显示。成功页倒计时 3 秒尝试关闭标签页，浏览器阻止时可手动关闭。终端确认绑定后，临时服务继续响应 5 秒并倒计时关闭；按 Ctrl-C 可提前结束这个倒计时，已保存的绑定会保留。之后刷新页面无法连接属于正常现象。</p><pre><code>health-weave oura status
 health-weave oura status --account ACCOUNT_ID</code></pre><p>状态显示绑定归属、Oura 用户 ID 和令牌过期时间，不会打印令牌。换一个 Account 可再次运行绑定命令；每次都需要对应 Oura 用户独立授权。重新授权只能更新同一组绑定，不自动换绑。</p></section>
 <section id="help"><h2>遇到问题</h2>
-<details><summary>授权页面显示 400 invalid_request</summary><p>先核对 Client ID 与登记的回调地址。若地址已一致，新平台注册应用可能与旧授权服务器不兼容。运行 <code>health-weave oura bind --oauth-server modern</code>，复用已保存应用，保留原回调地址。确实使用旧平台应用时可显式选择 <code>--oauth-server legacy</code>。程序会固定授权与 Token 服务器，避免混用。授权页阶段失败还没有收到回调或保存令牌，应重新开始绑定。</p></details>
+<details><summary>授权页面显示 400 invalid_request</summary><p>新绑定默认 Cloud 授权，复用应用时也如此。先核对 Client ID 与登记的回调地址。若地址已一致且应用确需新版服务器，运行 <code>health-weave oura bind --oauth-server modern</code>，复用已保存应用，保留原回调地址。需要显式选择 Cloud 时使用 <code>--oauth-server legacy</code>。程序会固定授权与 Token 服务器，避免混用。授权页阶段失败还没有收到回调或保存令牌，应重新开始绑定。</p></details>
 <details><summary>回调提示 invalid_scope / No valid scope was requested</summary><p>当前绑定在 modern 和 legacy 下都省略 scope 参数。请核对应用可用权限和所选授权服务器，再重新开始绑定。这表示平台拒绝了授权请求，与用户主动拒绝区分。尚未交换令牌，应在修正配置后重试；如持续失败，保留安全错误码和服务器选择用于排查。</p></details>
 <details><summary>已返回 code，但出现 Token 认证失败</summary><p><code>OAUTH_TOKEN_CLIENT_INVALID</code> / <code>OAUTH_TOKEN_UNAUTHORIZED</code> 表示应用在令牌交换时未通过认证。核对 Client ID 与 Secret 是否属于同一个 Oura 应用，在终端确认时输入 <code>r</code> 重新填写 Secret 并核对掩码。不要刷新或重用已有 callback code。<code>OAUTH_IDENTITY_UNAUTHORIZED</code> 则表示令牌保存后身份查询被拒绝，是另一阶段。</p></details>
 <details><summary>回调地址不匹配，或端口被占用</summary><p>核对 Oura 应用中登记的完整 URI。需要换端口时，使用 <code>health-weave oura bind --port 8766</code>，并在 Oura 应用中登记 <code>http://localhost:8766/oura/callback</code>。避免使用多个绑定窗口同时占用相同端口。</p></details>
@@ -33,6 +33,6 @@ health-weave oura status --account ACCOUNT_ID</code></pre><p>状态显示绑定�
 <details><summary>提示账号已绑定其他 Account</summary><p>检查目标 Account 与浏览器当前登录的 Oura 用户。系统不会通过邮箱或显示名称自动换绑。本轮没有换绑、解除关联或远程撤销命令；如需停止应用访问，可在 Oura 平台管理授权。</p></details>
 <details><summary>取消、超时或拒绝授权</summary><p>按 Ctrl-C 可取消。默认最多等待 10 分钟；超时、拒绝或退出都会关闭临时服务。重新运行命令可重新开始。</p></details>
 <details><summary>需要更新应用 Secret，或想同步健康数据</summary><p>尚未产生绑定或保存令牌的应用，如果 Secret 输错，可输入 n 并为相同 Client ID 重新配置。已有授权引用的共享 Secret 不能覆盖。已支持绑定和已保存授权恢复。在 Oura 页面选择权限后，使用 <code>health-weave oura sync</code> 采集健康数据；同步的 <code>--items</code> 筛选资源，不控制授权范围。已有受限授权需要显式重新绑定才能调整权限。绑定成功本身不代表已经采集健康记录。尚未实现已绑定应用的 Secret 轮换或完整授权删除。</p></details>
-</section><footer>Health Weave · 授权流程依据 <a href="https://cloud.ouraring.com/docs/authentication" target="_blank" rel="noreferrer noopener">Oura 官方 OAuth 文档</a>核对于 2026-12-09。本文件不包含外部脚本、追踪或远程图片。中英文页面共用本地截图与样式，可在离线环境浏览。</footer>
+</section><footer>Health Weave · 授权流程依据 <a href="https://cloud.ouraring.com/docs/authentication" target="_blank" rel="noreferrer noopener">Oura 官方 OAuth 文档</a>核对于 2026-12-10。本文件不包含外部脚本、追踪或远程图片。中英文页面共用本地截图与样式，可在离线环境浏览。</footer>
 </article></main>
 </body></html>

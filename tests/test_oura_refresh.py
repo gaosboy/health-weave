@@ -36,7 +36,23 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual(self.link._access_token(self.connection),'synthetic-rotated')
         refresh=[c for c in self.calls if c[1] and c[1]['grant_type']=='refresh_token']
         self.assertEqual(len(refresh),1)
-        self.assertEqual(refresh[0][0],'https://moi.ouraring.com/oauth/v2/ext/oauth-token')
+        self.assertEqual(refresh[0][0],'https://api.ouraring.com/oauth/token')
+    def test_modern_binding_keeps_refresh_server_after_new_cloud_session(self):
+        session = self.link.prepare('actor', 'owner', client_id='synthetic-client',
+            client_secret='synthetic-secret', redirect_uri='http://localhost:8765/oura/callback',
+            authorization_server='modern')
+        state = parse_qs(urlsplit(session['authorization_url']).query)['state'][0]
+        connection = self.link.complete('actor', 'owner', session['session_id'], state=state, code='synthetic-code')
+        self.link.confirm(connection)
+        cloud = self.link.prepare('actor', 'owner', client_id='synthetic-client',
+            redirect_uri='http://localhost:8765/oura/callback')
+        self.assertEqual(cloud['authorization_server'], 'legacy')
+        with self.link._store().connect() as db:
+            db.execute('UPDATE bindings SET expires_at=?', (time.time() - 1,))
+        self.assertEqual(self.link._access_token(connection), 'synthetic-rotated')
+        refresh = [call for call in self.calls if call[1] and call[1]['grant_type'] == 'refresh_token']
+        self.assertEqual(len(refresh), 1)
+        self.assertEqual(refresh[0][0], 'https://moi.ouraring.com/oauth/v2/ext/oauth-token')
     def test_ambiguous_outcome_is_durable_and_never_reuses_token(self):
         self.fail=True
         with self.assertRaises(HealthError): self.link._access_token(self.connection)
@@ -44,13 +60,12 @@ class RefreshTests(unittest.TestCase):
         with self.assertRaises(HealthError) as failure: self.link._access_token(self.connection)
         self.assertEqual(failure.exception.code,'OURA_REAUTHORIZE_REQUIRED')
         self.assertEqual(len([c for c in self.calls if c[1] and c[1]['grant_type']=='refresh_token']),1)
-    def test_owner_fence_and_health_consent_known_missing(self):
+    def test_owner_fence_rejects_another_owner(self):
         from dataclasses import replace
         with self.assertRaises(HealthError): self.link._access_token(replace(self.connection,account_id='other'))
-    def test_known_missing_scope_stops_before_platform_request(self):
+    def test_scope_metadata_alone_does_not_prove_resource_denial(self):
         before = len(self.calls)
-        with self.assertRaises(HealthError) as failure: self.link._check_consent(self.connection,'heartrate')
-        self.assertEqual(failure.exception.code,'OURA_SCOPE_REQUIRED')
+        self.link._check_consent(self.connection,'heartrate')
         self.assertEqual(len(self.calls),before)
     def test_invalid_rotation_response_burns_refresh_attempt(self):
         self.link.request = lambda *args,**kwargs: {'access_token':'incomplete'}

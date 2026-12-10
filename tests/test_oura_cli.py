@@ -97,11 +97,18 @@ class WizardTests(unittest.TestCase):
             with socket.socket() as probe:
                 probe.bind(('127.0.0.1', 0))
                 port = probe.getsockname()[1]
-            answers = iter(['y', 'synthetic-client', '', 'y'])
+            # A previously saved modern setting must not silently keep a new
+            # user-choice binding on the old default server.
+            runtime.operations(primary.account_id).authorization.prepare('oura', account_id=family.account_id,
+                client_id='synthetic-client', client_secret='synthetic-secret',
+                redirect_uri=f'http://localhost:{port}/oura/callback', authorization_server='modern')
+            answers = iter(['', '', 'y'])
             output = io.StringIO()
             browsers = []
             def open_browser(url):
+                self.assertEqual(urlsplit(url).netloc, 'cloud.ouraring.com')
                 query = parse_qs(urlsplit(url).query)
+                self.assertNotIn('scope', query)
                 callback = query['redirect_uri'][0] + '?' + urlencode({'state': query['state'][0], 'code': 'synthetic-code'})
                 thread = threading.Thread(target=lambda: urlopen(callback, timeout=3).close())
                 thread.start()

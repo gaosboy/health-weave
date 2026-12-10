@@ -87,7 +87,7 @@ class InteractionTests(unittest.TestCase):
             def open_browser(url):
                 query = parse_qs(urlsplit(url).query)
                 callback.append(query['redirect_uri'][0]+'?'+urlencode(dict(state=query['state'][0],code='synthetic',
-                     iss='https://moi.ouraring.com/oauth/v2/ext/oauth-anonymous')))
+                     iss='https://cloud.ouraring.com')))
                 thread=threading.Thread(target=lambda:urlopen(callback[0],timeout=2).close())
                 thread.start();threads.append(thread)
                 return True
