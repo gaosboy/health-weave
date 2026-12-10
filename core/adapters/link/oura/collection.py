@@ -7,6 +7,7 @@ import tempfile
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from ....language.models import HealthError
+from ....language.progress import ProgressSink
 
 BASE = 'https://api.ouraring.com/v2/usercollection/'
 
@@ -88,31 +89,50 @@ def _retry_delay(headers, attempt, wall_clock):
 
 
 class Collector:
-    def __init__(self, link):
+    def __init__(self, link, *, progress=None):
         self.link = link
         self.sleep_used = 0
+        self.progress = ProgressSink.wrap(progress)
 
-    def response(self, connection, url):
+    def response(self, connection, url, *, details=None):
         link = self.link
         refreshed = False
+        details = details or {}
         for attempt in range(3):
             token = link._access_token(connection)
+            metadata = {**details, 'attempt': attempt + 1}
+            self.progress.emit('request_started', **metadata)
+            request_started = link.clock()
+            elapsed = None
             try:
-                request_started = link.clock()
                 response = link.transport(url, token=token, timeout=link.request_timeout,
                                           max_bytes=link.page_bytes, clock=link.clock)
-                if link.clock() - request_started > link.request_timeout:
+                elapsed = max(0, link.clock() - request_started)
+                if elapsed > link.request_timeout:
                     raise HealthError('OURA_REQUEST_TIMEOUT', 'Oura request exceeded its total deadline', retryable=True)
                 if len(response.body) > link.page_bytes:
                     raise HealthError('OURA_PAGE_TOO_LARGE', 'Oura page exceeds the bounded byte budget', retryable=True)
             except HealthError as failure:
+                if elapsed is None and self.progress.callback is not None:
+                    elapsed = max(0, link.clock() - request_started)
+                self.progress.emit('request_failed', error_code=failure.code,
+                                   elapsed_seconds=elapsed or 0, **metadata)
                 if failure.code not in ('OURA_NETWORK_UNAVAILABLE', 'PLATFORM_UNAVAILABLE') or attempt == 2:
                     raise
                 response = None
+            except Exception:
+                if self.progress.callback is not None:
+                    self.progress.emit('request_failed', error_code='OURA_REQUEST_FAILED',
+                                       elapsed_seconds=max(0, link.clock() - request_started), **metadata)
+                raise
             if response is not None:
+                self.progress.emit('request_finished', http_status=response.status,
+                                   bytes_received=len(response.body),
+                                   elapsed_seconds=elapsed, **metadata)
                 if response.status == 200:
                     return response
                 if response.status == 401 and not refreshed:
+                    self.progress.emit('request_retry', http_status=401, retry_after=0, **metadata)
                     link._access_token(connection, force_refresh=True, rejected_token=token)
                     refreshed = True
                     continue
@@ -128,6 +148,7 @@ class Collector:
             if not math.isfinite(delay) or delay > 30 - self.sleep_used:
                 raise HealthError('OURA_RETRY_BUDGET', 'Oura requires a delay beyond the retry budget', retryable=True)
             self.sleep_used += delay
+            self.progress.emit('request_retry', retry_after=delay, **metadata)
             link.sleep(delay)
         raise HealthError('OURA_PLATFORM_UNAVAILABLE', 'Oura retry attempts were exhausted', retryable=True)
 
@@ -161,7 +182,9 @@ class Collector:
                     with guard():
                         acquisition = store.allocate(connection)
                     url = BASE + resource.name + ('?' + urlencode(filters) if filters else '')
-                    response = self.response(connection, url)
+                    details = {key: context[key] for key in ('resource', 'start', 'end', 'kind', 'timezone')}
+                    details['page'] = ordinal + 1
+                    response = self.response(connection, url, details=details)
                     page_context = dict(context, page_ordinal=ordinal, acquisition_sequence=acquisition, request_cursor=cursor,
                                         transport_filters=_filters(resource, lower, upper, kind, timezone))
                     with guard():
@@ -178,6 +201,8 @@ class Collector:
                     receipt['count'] = receipt['record_count']
                     # Drop the exact response before handing committed metadata to Engine.
                     del response
+                    self.progress.emit('page_committed', received=receipt['record_count'],
+                                       new_revisions=len(receipt['revision_ids']), **details)
                     yield receipt
                     if next_cursor is None:
                         return
@@ -191,5 +216,8 @@ class Collector:
                 raise
             span = upper - lower
             middle = lower + (timedelta(days=max(1, span.days // 2)) if kind == 'date' else span / 2)
+            self.progress.emit('window_split', resource=resource.name,
+                               start=lower.isoformat(), end=upper.isoformat(), kind=kind,
+                               timezone=timezone, midpoint=middle.isoformat(), error_code=failure.code)
             yield from self.slice(connection, resource, lower, middle, kind, timezone, operation_id, guard, depth + 1)
             yield from self.slice(connection, resource, middle, upper, kind, timezone, operation_id, guard, depth + 1)

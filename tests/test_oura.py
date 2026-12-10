@@ -302,7 +302,7 @@ class OuraTests(unittest.TestCase):
                 self.link.transport = transport
                 output = io.StringIO()
                 with patch('core.applications.cli.main.bootstrap', return_value=self.runtime), contextlib.redirect_stdout(output):
-                    code = main(['oura', 'sync', '--mode', 'range', '--start', '2026-01-01',
+                    code = main(['oura', 'sync', '--json', '--mode', 'range', '--start', '2026-01-01',
                                  '--end', '2026-01-01', '--items', 'daily_activity'])
                 result = json.loads(output.getvalue())['result']
                 self.assertEqual(code, 0 if status == 200 else 1, result)

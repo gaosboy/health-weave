@@ -38,6 +38,10 @@ health-weave oura sync --mode incremental --items daily_activity,sleep,heartrate
 
 `oura bind` 在 modern 和 legacy 下都完全省略授权 URL 的 `scope` 参数，由用户在 Oura 页面选择应用可用权限；绑定入口不再接受 `--items`，该参数仅用于选择同步项目。新绑定默认 Cloud（`legacy`），包括复用已保存应用；modern 需显式选择。既有会话及绑定继续使用各自固定端点。验证绑定用户仍需个人资料访问，以实际 personal_info 响应为准，不根据 Token scope 字符串提前拒绝。健康资源同样以实际 API 响应校验权限，403 安全报错；原始 scope 仅作元信息保留。绑定成功不代表具备全部健康权限；旧授权不会自动扩大，需要调整时显式重新绑定。Oura 返回的实际权限按原始拼写保留，未返回时仍为未知。新版压力、设备等项目在旧授权服务器可能不可用；资源 403、令牌拒绝与空结果分别报告；403 本身不能区分用户权限、订阅或平台限制。授权向导仍使用 state、S256 PKCE、issuer 校验、临时回环回调，以及按会话固定的 modern/legacy Token 端点。Cloud 入口可跳转新版服务，故接收器和 Link 对其可选 issuer 接受精确的 Oura modern 值与历史 Cloud 值；显式 modern 只接受 modern 值。不按域名后缀宽松匹配，不从 issuer 改选 Token 端点。回调默认 `http://localhost:8765/callback`，与 OuraApp 一致；旧路径需显式使用 `--callback-path /oura/callback`。URL、监听和 Token 交换使用同一会话地址，旧会话不会改写。详情见[授权说明](../oura-api/binding.md)。
 
+`oura sync` 默认输出人类可读进度（stderr）及最终资源表格（stdout），`--json` 关闭进度并保留原结构化结果。每个实际数据 HTTP 尝试显示下载中、逻辑窗口、页码/尝试号、HTTP 状态、响应大小及耗时；渠道事务完成后才报告收到条数与新增版本数。重试、失败、自动拆分和资源完成状态单独提示；最终采集与整合分栏，partial/failed 不显示为成功。收到条数保留 API 重叠语义，不冒充去重实体数。仅 TTY 且未设置 `NO_COLOR`、`TERM` 不为 dumb 时使用前景/背景色；重定向保持纯文本。Ctrl-C 返回 130，已提交数据保留。通用 sync 和 API 的 JSON 默认行为不变；日期边界和映射语义未改变。
+
+公共 Python `ops.sync.run(progress=callback, ...)` 可订阅不可变 `SyncProgress` 元信息。Engine 仅向声明 `progress_events` 的渠道适配器传递可选 progress 关键字，旧 collect 签名仍可用。事件包含计数/窗口/安全错误码，不包含载荷、上游 ID、游标、HTTP URL、Token 或原始异常文本；不持久化事件。回调在写锁之外串行执行；普通观察者异常会禁用该观察者，不改变采集、确认、重试及恢复结果。
+
 首次绑定向导可以初始化主账户；同步命令只使用已有账户，不自动创建账户。已配置默认 Account 时，`oura sync` 与通用 `sync/query/recover` 可以使用该调用者；`--actor ACTOR_ID` 显式覆盖调用者。Oura 同步的 `--account OWNER_ID` 选择该 Account 关联的 Oura，省略、空字符串或不带值时选择已配置默认 Account，即使显式指定了其他 `--actor` 也不改变默认目标；没有默认账户或目标没有活跃 Oura 关联时明确报错。显式 `--account self` 始终是调用者，不因选择家人而切换身份。`sync --source oura` 使用同样的账户选择规则，公共 Python 操作省略 `account_id` 时仍为 `self`。每个 Account 仍至多绑定一个 Oura 用户，重新授权保留原连接且不能换绑到其他 Owner。
 
 通用命令支持同样的模式：

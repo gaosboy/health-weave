@@ -10,6 +10,8 @@ import test_oura_sync as fixtures
 class SyncCliTests(unittest.TestCase):
     setUp = fixtures.ChannelSyncTests.setUp
     def cli(self, *args):
+        if args[:2] == ('oura', 'sync'):
+            args = (*args, '--json')
         output = io.StringIO()
         with patch('core.applications.cli.main.bootstrap', return_value=self.runtime), contextlib.redirect_stdout(output):
             code = main(['--actor', self.ops.context.actor_account_id, *args])

@@ -159,10 +159,10 @@ class SyncService:
                 db.execute("UPDATE batches SET status='failed',error_code=? WHERE archive_id=? AND status!='applied'", (error.code, batch.archive_id))
             raise error from None
 
-    def run(self, context, *, account_id='self', connection_id=None, source=None, start=None, end=None, mode='range', items=None, overlap_days=7, timezone='UTC'):
+    def run(self, context, *, account_id='self', connection_id=None, source=None, start=None, end=None, mode='range', items=None, overlap_days=7, timezone='UTC', progress=None):
         from .channel_sync import ChannelSyncService, is_channel_request
         if is_channel_request(self.engine, context, account_id, connection_id, source):
-            return ChannelSyncService(self.engine).run(context, account_id=account_id, connection_id=connection_id, source=source, start=start, end=end, mode=mode, items=items, overlap_days=overlap_days, timezone=timezone)
+            return ChannelSyncService(self.engine).run(context, account_id=account_id, connection_id=connection_id, source=source, start=start, end=end, mode=mode, items=items, overlap_days=overlap_days, timezone=timezone, progress=progress)
         if mode != 'range':
             raise HealthError('MODE_UNSUPPORTED', 'Synthetic source currently supports range mode only')
         window = TimeRange(start, end)

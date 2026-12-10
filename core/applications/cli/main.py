@@ -98,6 +98,7 @@ def parser():
     oura_sync = oura.add_parser('sync', help='Serial range/full/incremental sync; date ends include the named day')
     oura_sync.add_argument('--account', nargs='?', default=None, help='Owner Account ID or self; omitted or empty uses the default Account, independently of --actor')
     oura_sync.add_argument('--connection')
+    oura_sync.add_argument('--json', action='store_true', help='Print structured JSON instead of human progress and summary')
     oura_sync.add_argument('--start', help='ISO date or aware timestamp; required for range/full')
     oura_sync.add_argument('--end', help='Inclusive ISO date or exclusive aware timestamp; range requires end')
     sync_options(oura_sync)
@@ -135,6 +136,12 @@ def parser():
 
 def main(argv=None):
     args = parser().parse_args(argv)
+    oura_sync = args.command == 'oura' and args.oura_command == 'sync'
+    console = None
+    interrupted = False
+    if oura_sync and not args.json:
+        from .sync_output import SyncConsole
+        console = SyncConsole()
     try:
         if args.command == 'oura' and args.oura_command == 'bind':
             if not sys.stdin.isatty():
@@ -157,7 +164,12 @@ def main(argv=None):
             else:
                 ops = select_ops(runtime, args.actor, read=read_line, write=write_line, interactive=False)
                 if args.oura_command == 'sync':
-                    result = ops.sync.run(source='oura', **oura_sync_scope(ops, args), **sync_params(args))
+                    scope = oura_sync_scope(ops, args)
+                    if console:
+                        owner = ops.context.actor_account_id if scope['account_id'] == 'self' else scope['account_id']
+                        console.start(account_id=owner, actor_account_id=ops.context.actor_account_id,
+                                      mode=args.mode, start=args.start, end=args.end, timezone=args.timezone)
+                    result = ops.sync.run(source='oura', **scope, **sync_params(args), progress=console.event if console else None)
                 elif args.oura_command == 'diagnose-application':
                     result = ops.authorization.diagnose_application('oura', client_id=args.client_id)
                 else:
@@ -200,12 +212,18 @@ def main(argv=None):
                     params['entity_id'] = args.entity_id
             response = handle_request(ops, runtime.paths, {'operation': operation, 'params': params})
     except (KeyboardInterrupt, EOFError):
-        response = {'ok': False, 'error': HealthError('OAUTH_CANCELLED', 'Interactive operation cancelled; temporary callback service closed').to_dict()}
+        interrupted = oura_sync
+        error = (HealthError('SYNC_INTERRUPTED', 'Synchronization interrupted; committed channel pages are retained') if oura_sync else
+                 HealthError('OAUTH_CANCELLED', 'Interactive operation cancelled; temporary callback service closed'))
+        response = {'ok': False, 'error': error.to_dict()}
     except HealthError as error:
         response = {'ok': False, 'error': error.to_dict()}
     except Exception:
         response = {'ok': False, 'error': HealthError('RUNTIME_UNAVAILABLE', 'Runtime could not be opened; verify paths, dependencies and keys').to_dict()}
-    print(json.dumps(document(response), ensure_ascii=False, sort_keys=True))
+    if console:
+        console.result(response)
+    else:
+        print(json.dumps(document(response), ensure_ascii=False, sort_keys=True))
     result = response.get('result')
     failed = isinstance(result, dict) and result.get('status') in ('failed', 'partial')
-    return 0 if response['ok'] and not failed else 1
+    return 130 if interrupted else 0 if response['ok'] and not failed else 1

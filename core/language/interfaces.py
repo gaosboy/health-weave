@@ -67,7 +67,10 @@ class AuthorizationAdapter(Protocol):
 
 
 class ChannelSourceAdapter(Protocol):
-    """Channel-first capability. Channel payloads stay private to the Link."""
+    """Channel payloads stay private. describe()['progress_events'] opts into progress.
+
+    Engine supplies the optional progress keyword only to adapters advertising it.
+    """
     contract_version: str
     source: str
     version: str
@@ -75,5 +78,5 @@ class ChannelSourceAdapter(Protocol):
     def describe(self) -> dict: ...
     def channel_store(self): ...
     def collect(self, connection: Connection, resource: str, start: str, end: str,
-                kind: str, timezone: str, operation_id: str, commit_guard) -> Iterable[dict]: ...
+                kind: str, timezone: str, operation_id: str, commit_guard, *, progress=None) -> Iterable[dict]: ...
     def map_revision(self, revision) -> tuple: ...

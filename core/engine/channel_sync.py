@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from .service import encode
 from ..infrastructure.files import writer_lock
 from ..language.models import HealthError, HealthRecord, QueryResult, now, instant
+from ..language.progress import ProgressSink
 
 
 QUERY_PAGE_BYTES = 4 * 1024 * 1024
@@ -255,7 +256,8 @@ class ChannelSyncService:
                     add_error(errors, {**error.to_dict(), 'resource': revision.resource, 'connection_id': conn.connection_id, 'stage': 'integration'})
         return applied, errors
 
-    def run(self, context, *, account_id='self', connection_id=None, source=None, start=None, end=None, mode='range', items=None, overlap_days=7, timezone='UTC'):
+    def run(self, context, *, account_id='self', connection_id=None, source=None, start=None, end=None, mode='range', items=None, overlap_days=7, timezone='UTC', progress=None):
+        progress = ProgressSink.wrap(progress)
         connections = channel_connections(self.engine, context, account_id, connection_id, source)
         if not connections or (len(connections) > 1 and source != 'all' and not connection_id):
             raise HealthError('CONNECTION_REQUIRED', 'Choose an unambiguous connection or source=all')
@@ -269,6 +271,7 @@ class ChannelSyncService:
         with writer_lock(self.engine.paths), self.engine.repository.connect() as db:
             db.execute('INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?,?)', (operation_id, context.actor_account_id, owner, connections[0].connection_id if len(connections) == 1 else None, 'channel_sync', start, end, 'running', None, now()))
         results, errors, applied = [], [], 0
+        progress.emit('sync_started', total=sum(len(plans) for _, plans in planned))
         for conn, plans in planned:
             link, local_errors = self.engine.links[conn.source], []
             try:
@@ -278,10 +281,13 @@ class ChannelSyncService:
                     extend_errors(local_errors, failures)
                     for plan in plans:
                         failures, received, pages = [], 0, 0
+                        details = {key: plan[key] for key in ('start', 'end', 'kind', 'timezone')}
+                        progress.emit('resource_started', resource=plan['name'], **details)
                         try:
-                            for page in link.collect(conn, plan['name'], plan['start'], plan['end'], plan['kind'], timezone, operation_id, lambda: self.guard(conn)):
+                            options = {'progress': progress} if link.describe().get('progress_events') else {}
+                            for page in link.collect(conn, plan['name'], plan['start'], plan['end'], plan['kind'], timezone, operation_id, lambda: self.guard(conn), **options):
                                 pages += 1
-                                received += page.get('count', 0)
+                                received += page.get('count', page.get('record_count', 0))
                                 count, failed = self.drain(conn)
                                 applied += count
                                 extend_errors(failures, failed)
@@ -295,6 +301,10 @@ class ChannelSyncService:
                                   'collection_status': 'failed' if any(e.get('stage') == 'collection' for e in failures) else 'succeeded',
                                   'integration_status': 'pending' if pending_count else 'failed' if any(e.get('stage') == 'collection' for e in failures) else 'succeeded'}
                         results.append(result)
+                        progress.emit('resource_finished', resource=plan['name'], received=received,
+                                      pending=pending_count, collection_status=result['collection_status'],
+                                      integration_status=result['integration_status'],
+                                      error_code=failures[0]['code'] if failures else None, **details)
                         extend_errors(local_errors, failures)
             except HealthError as error:
                 local_errors.append({**error.to_dict(), 'connection_id': conn.connection_id})

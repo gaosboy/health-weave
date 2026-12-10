@@ -19,6 +19,7 @@ All suites use synthetic data, platform doubles, and temporary directories. Run 
 | `test_oura_collection.py`, `test_oura_refresh.py` | Serial resources/slices/pages, exact-byte evidence, bounded transport/retry/splitting, cursor cycles, snapshot semantics, endpoint permission checks and durable single-use refresh |
 | `test_oura_mapping.py` | Typed entities and resource projections, zero/null/missing, signed physiology, method/cycle/category/origin distinctions informed by Oura/WHOOP/HealthKit, and conservative Merge semantics |
 | `test_oura_sync.py`, `test_oura_sync_cli.py` | ToolChain channel-to-unified flow, owner/actor scope, durable failure/recovery, separate progress, range/full/incremental planning, purge, JSON/exit behavior and installed command surface |
+| `test_sync_progress.py` | Human Oura sync output, structured opt-in, serial attempt/page events, retries/splits, committed-page ordering, observer/output isolation, colors, cancellation, and payload/cursor redaction |
 | `test_shared_resources.py`, `test_skill_packaging.py` | Shared guides/assets, wheel resources, and consumer Skill artifacts |
 | `test_reset_runtime.py` | Cleanup selection, affected/preserved state, and path guards |
 | [reset_runtime.py](reset_runtime.py) | Repository-only maintenance helper; not a test suite or consumer command |

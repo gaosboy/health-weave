@@ -44,7 +44,7 @@ class OuraLink:
         from ....language.health.entities import ENTITY_TYPES
         return {'source': self.source, 'version': self.version, 'synthetic': False, 'oauth': True,
                 'entities': sorted(ENTITY_TYPES), 'mapper_version': self.mapper_version, 'channel_schema': 'oura-1.43', 'range': True, 'incremental': True, 'webhook': False,
-                'channel_model': True, 'resources': describe_resources(), 'api_version': '2.0', 'snapshot': '1.43'}
+                'channel_model': True, 'progress_events': True, 'resources': describe_resources(), 'api_version': '2.0', 'snapshot': '1.43'}
 
     def channel_store(self):
         if self._channel is None:
@@ -52,9 +52,9 @@ class OuraLink:
             self._channel = OuraChannelStore(self.paths, self.archive)
         return self._channel
 
-    def collect(self, connection, resource, start, end, kind, timezone, operation_id, commit_guard):
+    def collect(self, connection, resource, start, end, kind, timezone, operation_id, commit_guard, *, progress=None):
         self._check_consent(connection, resource)
-        yield from Collector(self).collect(connection, resource, start, end, kind, timezone, operation_id, commit_guard)
+        yield from Collector(self, progress=progress).collect(connection, resource, start, end, kind, timezone, operation_id, commit_guard)
 
     def map_revision(self, revision):
         from .mapper import map_revision

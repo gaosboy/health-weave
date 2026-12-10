@@ -47,11 +47,13 @@ python3 -m venv .venv
 .venv/bin/health-weave oura sync --mode incremental --items daily_activity,sleep,heartrate --overlap-days 7
 ```
 
+`oura sync` 默认输出便于阅读的文本：请求进度写入 stderr，最终资源表格写入 stdout。每次数据请求显示资源、逻辑窗口、页码、尝试次数、下载状态、大小及耗时；落库后显示收到记录数与新增渠道版本数，重试和窗口拆分也有提示。采集与整合分别显示状态，收到条数可能包含接口重叠返回。`oura sync --json` 保留结构化结果并关闭进度。支持颜色的终端使用前景/背景色突出状态；重定向、`NO_COLOR` 或 `TERM=dumb` 使用纯文本。Ctrl-C 返回 130，保留已提交页。本次显示改进不调整源接口的日期窗口边界。
+
 CLI 同步日期结束值包含当日，公共 Python 范围和日期查询结束值排除当日；时间戳结束值排除该时刻且必须带偏移。`full` 必须提供明确历史开始；`incremental` 要求每个范围项目已有采集基线，默认回看 7 天。省略 `--items` 选择全部 19 个资源，`sources` 可查看项目名称。设备/个人资料快照不声称历史覆盖。`--timezone` 指定日期转换为采样边界的时区，默认 UTC。
 
 资源、时间片和游标页严格串行。每页先归档原始字节，完整写入私有 Oura 模型，再映射到强类型统一实体。映射失败保留渠道数据，可用 `recover` 离线恢复。结果区分 `collected_through`、`integrated_through`、待处理数量及逐项目错误；部分或失败返回非零退出码。[映射清单](docs/oura-api/mapping.md)说明仅保留在渠道的字段及映射工作预算。
 
-协助家人时，在命令前使用 `--actor ACTOR_ID`，在 `sync` 后使用 `--account OWNER_ID`；Oura 同步的 `--account ACCOUNT_ID` 选择该 Account 关联的 Oura；省略、空字符串或不带值时选择已配置默认 Account，独立于 `--actor`。显式 `--account self` 仍指调用者。省略调用者时使用已配置默认账户，同步不会新建账户；缺少默认账户或目标未关联 Oura 时明确报错。通用 `sync --source oura` 支持相同参数。`query --entity sleep_episode` 或 Python `ops.health.query(...)` 读取统一健康实体；`ops.devices.query(...)` 独立查询设备。模型保留测量方法与上下文，SDNN、RMSSD 和方法未知的 HRV 分开，不混合不同平台评分。WHOOP 和 Apple Health 仅参与模型设计，尚未接入。
+协助家人时，在命令前使用 `--actor ACTOR_ID`，在 `sync` 后使用 `--account OWNER_ID`；Oura 同步的 `--account ACCOUNT_ID` 选择该 Account 关联的 Oura；省略、空字符串或不带值时选择已配置默认 Account，独立于 `--actor`。显式 `--account self` 仍指调用者。省略调用者时使用已配置默认账户，同步不会新建账户；缺少默认账户或目标未关联 Oura 时明确报错。通用 `sync --source oura` 支持相同的同步选择参数，仍输出 JSON。`query --entity sleep_episode` 或 Python `ops.health.query(...)` 读取统一健康实体；`ops.devices.query(...)` 独立查询设备。模型保留测量方法与上下文，SDNN、RMSSD 和方法未知的 HRV 分开，不混合不同平台评分。WHOOP 和 Apple Health 仅参与模型设计，尚未接入。
 
 验证使用合成平台与临时存储；真实 Oura 分页、授权和 Token 轮换仍需单独授权联调。本轮不更新消费 SKILL 说明或打包产物。
 

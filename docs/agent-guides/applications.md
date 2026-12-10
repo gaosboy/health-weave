@@ -14,6 +14,12 @@ Keep caller and target owner separate in CLI arguments, requests, tasks, and res
 
 Oura's temporary loopback callback server is distinct from the in-process API. Authorization UI uses public authorization operations; see [source integration](source-integration.md) for credential boundaries and [binding details](../oura-api/binding.md) for the interaction flow.
 
+## Synchronization display
+
+`oura sync` defaults to human output: serial per-request progress on stderr and resource summary on stdout. `--json` preserves the structured result and suppresses progress; generic sync/API output remains JSON. Show collection and integration independently, keep partial/failed exits nonzero, and use exit 130 for interrupted Oura sync. Use foreground/background color only for TTY streams unless `NO_COLOR` is present or `TERM=dumb`; redirected output is plain text.
+
+Subscribe through `ops.sync.run(progress=callback, ...)` using Language `SyncProgress` metadata. Display only safe resource/window/page/attempt/status/size/time/count fields. Do not print payloads, upstream IDs, tokens, request URLs, cursors, or raw exceptions. Engine/Link emit metadata; application code renders it. Ordinary observer/output failures must not alter synchronization or retry a request; callbacks run outside write locks. Link adapters opt into the optional collect progress keyword with `describe()["progress_events"]`; preserve older adapter signatures.
+
 ## Analysis and publication
 
 Applications assemble analyzers and renderers in their own `plugins.py`; Engine does not run them. Components follow Language interfaces, declare contract/component versions, and are validated at assembly.
