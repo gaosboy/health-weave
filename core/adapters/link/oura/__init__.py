@@ -17,12 +17,12 @@ def validate_redirect(uri):
     try:
         parsed = urlsplit(uri)
         if (parsed.scheme != 'http' or parsed.hostname != 'localhost' or not parsed.port
-                or parsed.username or parsed.password or parsed.path != '/oura/callback'
+                or parsed.username or parsed.password or parsed.path not in ('/callback', '/oura/callback')
                 or parsed.query or parsed.fragment):
             raise ValueError()
         return parsed.port
     except (ValueError, TypeError, AttributeError):
-        raise HealthError('INVALID_REDIRECT', 'Use http://localhost:PORT/oura/callback, exactly as registered with Oura') from None
+        raise HealthError('INVALID_REDIRECT', 'Use http://localhost:PORT/callback (or /oura/callback for an existing registration), exactly as registered with Oura') from None
 
 
 class OuraLink:

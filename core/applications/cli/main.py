@@ -91,6 +91,8 @@ def parser():
     binding = oura.add_parser('bind', help='Run in a user-controlled interactive terminal')
     binding.add_argument('--account', help='Owner Account ID or self; otherwise choose interactively')
     binding.add_argument('--port', type=int, default=8765)
+    binding.add_argument('--callback-path', choices=('/callback', '/oura/callback'), default='/callback',
+                         help='Registered callback path; defaults to /callback, matching OuraApp')
     binding.add_argument('--timeout', type=int, default=600)
     binding.add_argument('--oauth-server', choices=('modern', 'legacy'), help='Oura authorization server; defaults to legacy Cloud consent, including saved applications')
     oura_sync = oura.add_parser('sync', help='Serial range/full/incremental sync; date ends include the named day')
@@ -150,7 +152,8 @@ def main(argv=None):
             if args.oura_command == 'guide':
                 result = guide(runtime.paths.output, language=args.language)
             elif args.oura_command == 'bind':
-                result = bind(runtime, actor=args.actor, account_id=args.account, port=args.port, timeout=args.timeout, authorization_server=args.oauth_server)
+                result = bind(runtime, actor=args.actor, account_id=args.account, port=args.port, timeout=args.timeout,
+                              authorization_server=args.oauth_server, callback_path=args.callback_path)
             else:
                 ops = select_ops(runtime, args.actor, read=read_line, write=write_line, interactive=False)
                 if args.oura_command == 'sync':

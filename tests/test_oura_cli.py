@@ -86,6 +86,45 @@ class CallbackTests(unittest.TestCase):
 
 
 class WizardTests(unittest.TestCase):
+    def test_cli_callback_path_defaults_and_legacy_override(self):
+        from core.applications.cli.main import main, parser
+        self.assertEqual(parser().parse_args(['oura', 'bind']).callback_path, '/callback')
+        with tempfile.TemporaryDirectory() as root, patch('sys.stdin.isatty', return_value=True), \
+                patch('core.applications.cli.oura.bind', return_value={'status': 'synthetic'}) as wizard, \
+                patch('sys.stdout', io.StringIO()):
+            self.assertEqual(main(['--runtime-dir', root, 'oura', 'bind', '--callback-path', '/oura/callback']), 0)
+            self.assertEqual(wizard.call_args.kwargs['callback_path'], '/oura/callback')
+
+    def test_wizard_can_use_explicit_previous_callback_path(self):
+        from core.applications.cli.oura import bind
+        from core.adapters.link.oura import OuraLink
+        with tempfile.TemporaryDirectory() as root:
+            runtime = bootstrap(root, key_store=Keys())
+            account = runtime.operations().accounts.initialize()
+            platform = Platform()
+            runtime.engine.links['oura'] = OuraLink(runtime.paths, runtime.archive, request=platform)
+            with socket.socket() as probe:
+                probe.bind(('127.0.0.1', 0))
+                port = probe.getsockname()[1]
+            answers = iter(['y', 'synthetic-client', '', 'y'])
+            threads, redirects = [], []
+            def open_browser(url):
+                query = parse_qs(urlsplit(url).query)
+                redirects.append(query['redirect_uri'][0])
+                callback = query['redirect_uri'][0] + '?' + urlencode({'state': query['state'][0], 'code': 'synthetic-code'})
+                thread = threading.Thread(target=lambda: urlopen(callback, timeout=3).close())
+                thread.start()
+                threads.append(thread)
+                return True
+            result = bind(runtime, account_id='self', port=port, timeout=3, callback_path='/oura/callback',
+                read=lambda _: next(answers), secret=lambda _: 'synthetic-secret', write=lambda _: None,
+                open_browser=open_browser, pause=lambda _: None)
+            for thread in threads:
+                thread.join()
+            self.assertEqual(result.account_id, account.account_id)
+            self.assertEqual(redirects, [f'http://localhost:{port}/oura/callback'])
+            self.assertEqual(platform.calls[0][1]['redirect_uri'], redirects[0])
+
     def test_wizard_selects_family_owner_and_uses_temporary_listener(self):
         from core.applications.cli.oura import bind
         from core.adapters.link.oura import OuraLink
@@ -105,22 +144,26 @@ class WizardTests(unittest.TestCase):
             answers = iter(['', '', 'y'])
             output = io.StringIO()
             browsers = []
+            redirects = []
             def open_browser(url):
                 self.assertEqual(urlsplit(url).netloc, 'cloud.ouraring.com')
                 query = parse_qs(urlsplit(url).query)
                 self.assertNotIn('scope', query)
+                redirects.append(query['redirect_uri'][0])
                 callback = query['redirect_uri'][0] + '?' + urlencode({'state': query['state'][0], 'code': 'synthetic-code'})
                 thread = threading.Thread(target=lambda: urlopen(callback, timeout=3).close())
                 thread.start()
                 browsers.append(thread)
                 return True
             result = bind(runtime, actor=None, account_id=family.account_id, port=port,
+                          timeout=3,
                           read=lambda prompt: next(answers), secret=lambda prompt: 'synthetic-secret',
                           write=lambda value: output.write(str(value) + '\n'),
                           open_browser=open_browser, pause=lambda seconds: None)
             for thread in browsers:
                 thread.join()
             self.assertEqual(result.account_id, family.account_id)
+            self.assertEqual(redirects, [f'http://localhost:{port}/callback'])
             self.assertIn('5', output.getvalue())
             self.assertNotIn('synthetic-secret', output.getvalue())
             self.assertEqual(runtime.operations(primary.account_id).connections.list(), [])
@@ -140,7 +183,7 @@ class WizardTests(unittest.TestCase):
             result = guide(Path(root), open_browser=lambda url: False)
             html = Path(result['path']).read_text()
             self.assertIn('Client ID', html)
-            self.assertIn('localhost:8765/oura/callback', html)
+            self.assertIn('localhost:8765/callback', html)
             self.assertNotIn('http://127.0.0.1:', html)
 
     def test_countdown_cancellation_releases_socket_and_cancels_session(self):

@@ -90,10 +90,13 @@ def select_ops(runtime, actor, *, read, write, interactive):
 
 
 def bind(runtime, *, actor=None, account_id=None, port=8765, timeout=600, authorization_server=None,
+         callback_path='/callback',
          read=read_line, secret=read_secret, write=write_line,
          open_browser=webbrowser.open, pause=time.sleep):
     if not 1 <= port <= 65535 or not 1 <= timeout <= 600:
         raise HealthError('INVALID_CALLBACK_OPTIONS', 'Use port 1–65535 and timeout 1–600 seconds')
+    if callback_path not in ('/callback', '/oura/callback'):
+        raise HealthError('INVALID_CALLBACK_OPTIONS', 'Use /callback or /oura/callback, exactly as registered with Oura')
     ops = select_ops(runtime, actor, read=read, write=write, interactive=True)
     accounts = ops.accounts.list()
     caller = next(a for a in accounts if a.account_id == ops.context.actor_account_id)
@@ -121,7 +124,7 @@ def bind(runtime, *, actor=None, account_id=None, port=8765, timeout=600, author
 
     display('\n[1/3] Prepare Oura application credentials', 'heading')
     display('Oura Developer Platform: https://developer.ouraring.com/applications', 'link')
-    redirect_uri = f'http://localhost:{port}/oura/callback'
+    redirect_uri = f'http://localhost:{port}{callback_path}'
     apps = ops.authorization.applications('oura')
     selected = None
     if apps:
@@ -149,6 +152,8 @@ def bind(runtime, *, actor=None, account_id=None, port=8765, timeout=600, author
         client_secret = enter_secret()
     mode = authorization_server or 'legacy'
     display(f'Authorization server: {mode} (default: Cloud consent; use --oauth-server modern only when required by your application)', 'muted')
+    if selected and selected['redirect_uri'] != redirect_uri:
+        display(f"The saved callback is {selected['redirect_uri']}; this session will use {redirect_uri}. Check the URI registered with Oura.", 'warning')
     display(f'Register this exact Redirect URI in your Oura application: {redirect_uri}', 'warning')
     while True:
         confirmation = 'masked Secret and callback URI' if client_secret is not None else 'callback URI'
@@ -169,7 +174,7 @@ def bind(runtime, *, actor=None, account_id=None, port=8765, timeout=600, author
     state = parse_qs(urlsplit(session['authorization_url']).query)['state'][0]
     confirmed = False
     try:
-        with OAuthCallback(port=port, state=state, path='/oura/callback', expected_issuer=session['expected_issuer'],
+        with OAuthCallback(port=port, state=state, path=urlsplit(session['redirect_uri']).path, expected_issuer=session['expected_issuer'],
             complete=lambda **callback: ops.authorization.complete('oura', session['session_id'], account_id=owner.account_id, **callback)) as server:
             display('\n[2/3] Authorize your Oura account in the browser', 'heading')
             display('Sign in and authorize. If the browser does not open automatically, visit this URL:', 'warning')

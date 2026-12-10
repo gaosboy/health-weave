@@ -242,7 +242,7 @@ class OuraServerTests(unittest.TestCase):
     def test_default_authorization_matches_cloud_reference_and_token_pair(self):
         ops = self.setup_ops()
         session = ops.authorization.prepare('oura', client_id='synthetic-client', client_secret='synthetic-secret',
-            redirect_uri='http://localhost:8765/oura/callback')
+            redirect_uri='http://localhost:8765/callback')
         url = urlsplit(session['authorization_url'])
         self.assertEqual((url.scheme, url.netloc, url.path), ('https', 'cloud.ouraring.com', '/oauth/authorize'))
         query = parse_qs(url.query, keep_blank_values=True)
@@ -250,3 +250,35 @@ class OuraServerTests(unittest.TestCase):
         self.assertEqual(query['code_challenge_method'], ['S256'])
         self.finish(ops, session)
         self.assertEqual(self.platform.calls[0][0], 'https://api.ouraring.com/oauth/token')
+        form = self.platform.calls[0][1]
+        self.assertEqual(form['redirect_uri'], query['redirect_uri'][0])
+        import base64
+        import hashlib
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(form['code_verifier'].encode()).digest()).rstrip(b'=').decode()
+        self.assertEqual(query['code_challenge'], [challenge])
+
+    def test_pkce_matches_rfc7636_and_oura_app_reference_flow(self):
+        from unittest.mock import patch
+        from urllib.parse import urlencode
+        ops = self.setup_ops()
+        verifier = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk'
+        with patch('core.adapters.link.oura.secrets.token_urlsafe',
+                   side_effect=lambda size: verifier if size == 64 else 'synthetic-state'):
+            session = ops.authorization.prepare('oura', client_id='synthetic-client', client_secret='synthetic-secret',
+                redirect_uri='http://localhost:8765/callback')
+        expected = dict(response_type='code', client_id='synthetic-client', redirect_uri='http://localhost:8765/callback',
+            state='synthetic-state', code_challenge='E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM', code_challenge_method='S256')
+        self.assertEqual(session['authorization_url'], 'https://cloud.ouraring.com/oauth/authorize?' + urlencode(expected))
+        self.finish(ops, session)
+        self.assertEqual(self.platform.calls[0][1]['code_verifier'], verifier)
+
+    def test_callback_paths_remain_loopback_only_and_exact(self):
+        from core.adapters.link.oura import validate_redirect
+        for path in ('/callback', '/oura/callback'):
+            self.assertEqual(validate_redirect('http://localhost:8765' + path), 8765)
+        for uri in ('https://localhost:8765/callback', 'http://example.invalid:8765/callback',
+                    'http://localhost:0/callback', 'http://localhost:8765/callback/',
+                    'http://localhost:8765/other', 'http://localhost:8765/callback?next=elsewhere',
+                    'http://user@localhost:8765/callback', 'http://localhost:8765/callback#fragment'):
+            with self.subTest(uri=uri), self.assertRaises(HealthError):
+                validate_redirect(uri)

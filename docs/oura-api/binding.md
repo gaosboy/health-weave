@@ -8,6 +8,7 @@
 health-weave oura bind
 health-weave --actor ACTOR_ID oura bind --account OWNER_ID
 health-weave oura bind --port 8766 --timeout 600
+health-weave oura bind --callback-path /oura/callback
 health-weave oura bind --oauth-server modern
 health-weave oura bind --oauth-server legacy
 health-weave oura status --account OWNER_ID
@@ -41,7 +42,7 @@ SQLite 无法跨文件强制外键，Engine 在接受授权操作前验证核心
 [官方 OAuth 文档](https://cloud.ouraring.com/docs/authentication)核对日期为 2026-12-07；[本地快照差异](README.md)记录 API 和组件版本。
 
 1. 固定 actor 与 Owner，用户确认后创建 10 分钟有效会话，modern 和 legacy 的授权 URL 均不发送 scope，申请范围记为空字符串表示省略；生成随机 state 和 S256 PKCE。
-2. 新绑定默认选择 Cloud（legacy）授权/Token 服务器，包括复用已保存应用；应用确需 modern 时显式选择，既有会话和绑定保持原配对；服务器固定到会话，回调含 issuer 时先校验，Token 交换不跨端点重试。启动只监听 `127.0.0.1` 的临时 HTTP 接收器。回调 URL 默认 `http://localhost:8765/oura/callback`，不能将登记地址随意改成 IP 或 HTTPS。使用其他端口时同步修改 Oura 应用登记值。
+2. 新绑定默认选择 Cloud（legacy）授权/Token 服务器，包括复用已保存应用；应用确需 modern 时显式选择，既有会话和绑定保持原配对；服务器固定到会话，回调含 issuer 时先校验，Token 交换不跨端点重试。启动只监听 `127.0.0.1` 的临时 HTTP 接收器。回调 URL 默认 `http://localhost:8765/callback`，不能将登记地址随意改成 IP 或 HTTPS。使用其他端口时同步修改 Oura 应用登记值。默认路径与 OuraApp 一致；已登记旧路径时显式使用 `--callback-path /oura/callback`。复用应用也按本次选项构建 URI，与已保存地址不同时提示核对。授权 URL、临时监听和 Token 交换保持同一地址；既有会话按已保存地址完成，不迁移其 PKCE 或回调值。
 3. 打印授权 URL，倒计时 5 秒打开浏览器；失败时用户手动访问。SSH/容器用户应在浏览器所在电脑执行，或自行配置匹配端口的回环转发。转移执行环境会改变运行目录与系统 keyring，不会自动带走原账户和授权。
 4. 等待回调期间每两秒显示剩余时间，`--timeout` 限制回调等待，不包含后续同步执行的 Token/身份请求。浏览器回调携带 code。接收器核对 Host、路径、参数基数和 state，错误 state 或无关路径不消费原会话。Link 再次验证 state、issuer、过期时间及 actor/Owner。HTTP 线程只接收和响应，Token 交换与保存均在 `wait()` 调用线程执行，取消后不留下写入授权的后台任务。拒绝授权时不交换令牌。
 5. Link 使用 Client Secret 与 verifier 交换令牌，所有平台请求包含 User-Agent，禁止自动跟随平台 HTTP 重定向。Token 字段校验通过后先加密保存，再查询 personal_info 获取稳定 ID。身份核验以 personal_info 实际响应为准，不因 Token scope 缺少 `personal` 或 `extapi:personal` 提前拒绝；原始 scope 字符串保留，健康资源访问也以实际 API 响应为准；若 Token 响应缺少 scope，granted_scopes 保持未知；已弃用的回调 scope 不作为授权证据。
