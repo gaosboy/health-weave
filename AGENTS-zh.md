@@ -36,7 +36,7 @@ Health Weave 是面向智能体和家庭的本地多数据源健康系统。合�
 | 任务 | 详细指南 |
 | --- | --- |
 | 修改分层、模型、账户语义或扩展契约 | [架构与契约](docs/agent-guides/architecture-zh.md) |
-| 实现或修改 Link/Merge、OAuth、映射、同步或平台规范 | [来源接入](docs/agent-guides/source-integration-zh.md) |
+| 实现或修改 Link/Merge、OAuth、映射、同步或平台规范 | [来源接入](docs/agent-guides/source-integration-zh.md) · [Oura 用例](docs/agent-guides/oura-integration-case-zh.md) |
 | 修改 CLI/API/Skill 操作、分析器、报告或使用资源 | [应用与报告](docs/agent-guides/applications-zh.md) |
 | 修改存储、路径、加密、恢复、purge 或本地维护 | [运行数据与安全](docs/agent-guides/runtime-data-zh.md) |
 | 选择并执行检查，验证安装、演示或文档 | [验证](docs/agent-guides/verification-zh.md) |

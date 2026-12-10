@@ -5,6 +5,7 @@
 | [openapi.json](openapi.json) | Preserved original OpenAPI snapshot, identifier 1.43, `info.version` `2.0` |
 | [oauth-discovery.json](oauth-discovery.json) | Public modern-server OpenID Connect discovery snapshot, captured 2026-12-08 |
 | [binding.md](binding.md) | Implemented binding flow, authorization database, and recovery details |
+| [Integration case](../agent-guides/oura-integration-case.md) | Binding/sync development items and lessons for future platform connectors |
 
 OpenAPI SHA-256: `235e5f2f762756fc37ea24a894d184a4cdb92743c7d2b909b13ace924bd8a73d`.
 Discovery SHA-256: `3745bbd517f11d9184c83489d610064ea2381c34ac718a08ee51ecf72f3ae530`.

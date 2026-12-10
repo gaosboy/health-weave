@@ -4,6 +4,8 @@
 
 Read for Link/Merge, OAuth, mapping, sync, or platform specification changes.
 
+For a concise development example, see the [Oura binding and synchronization case](oura-integration-case.md): reusable work items, engineering boundaries and acceptance checks for the next connector. This guide defines the shared rules; the case does not replace current runtime limits.
+
 ## Platform evidence
 
 Before implementing a Link, read the local specification and check the official documentation. Record snapshot, API, and mapper versions and differences; do not infer support from a target design or the mere presence of an endpoint.
