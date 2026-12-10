@@ -134,6 +134,9 @@ tests/               # 合成数据回归测试
 开发辅助脚本 [tests/reset_runtime.py](tests/reset_runtime.py) 通过参数显式选择清理项，默认仅预览：
 
 ```sh
+.venv/bin/python tests/reset_runtime.py --unified-data
+.venv/bin/python tests/reset_runtime.py --oura-data --unified-data
+.venv/bin/python tests/reset_runtime.py --oura-data --unified-data --oura-auth --outputs
 .venv/bin/python tests/reset_runtime.py --oura-auth
 .venv/bin/python tests/reset_runtime.py --oura-auth --apply
 .venv/bin/python tests/reset_runtime.py --oura-auth --outputs --apply
@@ -141,9 +144,9 @@ tests/               # 合成数据回归测试
 .venv/bin/python tests/reset_runtime.py --runtime-dir "$PWD/.runtime/demo" --all --apply
 ```
 
-省略 `--runtime-dir` 时使用 `~/.health-weave/record/`。执行前停止运行中的客户端和 OAuth 回调进程。`--oura-auth` 清理 Oura 应用凭据、会话、令牌、绑定和核心连接，保留 Account、默认账户选择、其他来源和报告。Oura 连接存在健康处理依赖时会拒绝清理，可用 `--all` 完整重置测试环境。`--outputs` 清理运行目录内登记的生成产物目录，包括默认 `output/`。这两项可组合；`--all` 必须单独使用。
+省略 `--runtime-dir` 时使用 `~/.health-weave/record/`，清理范围为该运行目录中的所有 Account。执行前停止客户端和 OAuth 回调进程。`--oura-data` 清理 Oura 渠道库、原始归档和同步任务，保留账户及授权；已有统一引用时须组合 `--unified-data`。`--unified-data` 清理所有来源的统一数据、投影、回执和任务，保留渠道原始数据，并重置 Oura 确认标记以便离线 recover 重建；账户、默认选择、连接和策略保留。`--oura-auth` 额外删除 Oura 应用凭据、授权和连接；存在渠道/归档时须组合 `--oura-data`。`--outputs` 清理已登记的内部产物目录。选择性参数可组合并按依赖顺序执行；`--all` 必须单独使用。详见[清理参数与恢复说明](tests/README.md#reset-a-disposable-local-test-runtime)。
 
-`--all` 清理运行数据、已登记的内部输出目录和 `apps/`，包括所有 Account；保留 writer.lock 文件，避免并发进程使用不同锁文件，下一次初始化时没有账户。无关的根目录文件、外部输出目录、系统 keyring 密钥和平台授权不变。预览会列出保留的外部输出位置；索引损坏时给出提示，无法识别的位置不清理。源码、虚拟环境、家目录等危险根路径会被拒绝，不沿符号链接删除其他目录。文件清理中途失败时，排除原因后可重复执行。此脚本是仓库测试工具，不是消费 Skill 命令，也不撤销远端平台授权。
+`--all` 清理运行数据、已登记的内部输出目录和 `apps/`，包括所有 Account；保留 writer.lock 文件，避免并发进程使用不同锁文件，下一次初始化时没有账户。无关的根目录文件、外部输出目录、系统 keyring 密钥和平台授权不变。预览会列出保留的外部输出位置；索引损坏时给出提示，无法识别的位置不清理。源码、虚拟环境、家目录等危险根路径会被拒绝，不沿符号链接删除其他目录。清理中途失败时，排除原因后可重复执行。此脚本是仓库测试工具，不是消费 Skill 命令，也不撤销远端平台授权。
 
 后续增加清理参数时，在 `TARGETS` 中添加带预览与执行函数的 `CleanupTarget`，并在 [tests/test_reset_runtime.py](tests/test_reset_runtime.py) 验证受影响和必须保留的状态。脚本不进入应用 wheel 或消费 Skill 安装包。
 

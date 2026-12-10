@@ -125,3 +125,5 @@ devices = ops.devices.query(account_id='OWNER_ACCOUNT_ID')
 当前没有 WHOOP/Apple 连接器、webhook、定时任务、模糊事件匹配、手工合并、自动 mapper 升级迁移、全平台临床/路线/ECG模型或所有新实体的分析报告。本轮仅完成脚本与公共操作，消费 SKILL 文件与打包产物不更新，留待下一轮。
 
 授权状态中的 `requested_scopes` 对新会话记录为空字符串，表示未发送 scope 参数；`scope_request_mode=user_choice` 区分该模式与旧的显式范围。`granted_scopes` 独立记录实际授予值，缺失不推断为全部授权。公开 Cloud OAuth 文档说明未限定 scope 时可提供全部可用权限，但 modern 页面实际展示及客户端允许范围仍需另行用户授权联调；如平台拒绝未限定请求，保持安全错误，不回退为硬编码 scope。
+
+本地测试清理工具 `tests/reset_runtime.py` 提供 `--oura-data`（Oura 渠道库、原始归档及同步任务）与 `--unified-data`（全部账户/来源的统一数据、投影、回执及任务），保留账户及授权。Oura 数据有统一引用时须组合两者；清理授权有渠道依赖时再组合 `--oura-auth`。单独清理统一层会先重置 Oura acknowledged，再清核心库，保留原始数据供离线 recover；报告需另选 `--outputs`。工具默认只预览，显式 `--apply` 执行，拒绝活动写锁/同步租约及不安全数据库路径，跨文件操作不声称整体原子性。参数详见[测试维护说明](../../tests/README.md)。

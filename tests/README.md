@@ -36,9 +36,26 @@ The helper previews changes by default. Stop clients and OAuth callback processe
 .venv/bin/python tests/reset_runtime.py --runtime-dir "$PWD/.runtime/demo" --all --apply
 ```
 
-- `--oura-auth`: clears Oura applications, sessions, tokens, bindings, and core connections; preserves Accounts, default selection, other sources, and reports. Refuses Oura health-processing dependencies.
-- `--outputs`: clears registered output directories inside the runtime. Can combine with `--oura-auth`.
+- `--oura-data`: clears the private Oura health database (including SQLite sidecars), `data/archive/oura/`, and Oura synchronization jobs. Keeps Accounts/default selection, core connections and their status, application credentials/authorization, keys, other sources’ archives and outputs. Existing Oura references in the unified model require combining with `--unified-data`.
+- `--unified-data`: clears all unified health records, source projections/heads/receipts, synthetic Observation records, batches and jobs across **all Accounts and sources** in this runtime. Preserves Accounts/default selection, connections, policies, credentials, channel payloads and archives. Resets Oura acknowledgment flags so `health-weave recover` can rebuild offline using retained evidence and compatible mappers/keys. Data/coverage revisions advance to invalidate cached results. Reports remain until `--outputs` is selected.
+- `--oura-auth`: clears Oura applications, sessions, tokens, bindings, and core connections; preserves Accounts/default selection, other sources, and reports. Existing channel/archive dependencies also require `--oura-data`; unified references require `--unified-data`.
+- `--outputs`: clears registered output directories inside the runtime. Can combine with the selective data/auth targets.
 - `--all`: used alone; clears runtime data, registered internal outputs, and `apps/`, including Accounts. Retains the writer lock inode.
+
+For common workflows, preview first and add `--apply` only when the listed scope is intended:
+
+```sh
+# Reset the unified model while keeping all channel data for offline recovery.
+.venv/bin/python tests/reset_runtime.py --unified-data
+# Reset downloaded Oura data and the unified model; keep bindings for a fresh sync.
+.venv/bin/python tests/reset_runtime.py --oura-data --unified-data
+# Also reset Oura authorization and generated outputs for a fresh bind/sync test.
+.venv/bin/python tests/reset_runtime.py --oura-data --unified-data --oura-auth --outputs
+```
+
+Selective targets execute in dependency order regardless of argument order. Every target is preflighted before mutation. A held writer lock or synchronization lease refuses cleanup; stop all clients first even when no lock is reported. Database/ancestor symlinks, hardlinked databases and unsupported schemas are refused; deleting a final archive/output symlink only unlinks it. Unknown channel outboxes block unified reset rather than silently stranding their records.
+
+For unified reset, requeue Oura revisions before clearing the core database, in separate transactions: cross-file WAL commits are not treated as atomic. A failed core transaction leaves retained core data and replayable channel work; filesystem/combined-target cleanup can be partial. Resolve the cause and rerun the same targets before restarting clients. `--all` remains the explicit whole-runtime option. Neither preview nor execution needs decrypted payloads or platform requests.
 
 Unrelated root files, external outputs, system-keyring keys, and platform grants are preserved. Damaged indexes leave unrecognized output locations untouched. Source/environment/home roots are rejected; symlinks are not followed for deletion. After partial filesystem failure, fix the cause and rerun the idempotent command. This tool does not revoke remote authorization or guarantee complete physical erasure.
 

@@ -133,6 +133,9 @@ Tests use synthetic data and temporary directories. Real platform authorization 
 The development helper [tests/reset_runtime.py](tests/reset_runtime.py) requires explicit cleanup targets and previews changes by default:
 
 ```sh
+.venv/bin/python tests/reset_runtime.py --unified-data
+.venv/bin/python tests/reset_runtime.py --oura-data --unified-data
+.venv/bin/python tests/reset_runtime.py --oura-data --unified-data --oura-auth --outputs
 .venv/bin/python tests/reset_runtime.py --oura-auth
 .venv/bin/python tests/reset_runtime.py --oura-auth --apply
 .venv/bin/python tests/reset_runtime.py --oura-auth --outputs --apply
@@ -140,9 +143,9 @@ The development helper [tests/reset_runtime.py](tests/reset_runtime.py) requires
 .venv/bin/python tests/reset_runtime.py --runtime-dir "$PWD/.runtime/demo" --all --apply
 ```
 
-Without `--runtime-dir` it selects `~/.health-weave/record/`. Stop running clients and OAuth callback processes before applying a reset. `--oura-auth` clears Oura applications, sessions, tokens, bindings and core connections, preserving Accounts, their default selection, other sources and reports. It refuses when Oura connections have health-processing dependencies; use `--all` for a complete test reset. `--outputs` removes generated output directories registered inside the runtime, including the default `output/`. These targets can be combined; `--all` must be used alone.
+Without `--runtime-dir` it selects `~/.health-weave/record/`; targets apply across all Accounts in that runtime. Stop clients and OAuth callback processes first. `--oura-data` clears the Oura channel database, raw archives and sync jobs while preserving Accounts and authorization; existing unified references require `--unified-data` too. `--unified-data` clears unified health data/projections/receipts/jobs from all sources, preserving channel payloads and archives and requeuing Oura revisions for offline recover; Accounts, defaults, connections and policies remain. `--oura-auth` additionally removes Oura credentials, grants and connections; channel/archive dependencies require `--oura-data`. `--outputs` removes registered internal outputs. Selective flags compose in dependency order; `--all` must be used alone. See [cleanup and recovery details](tests/README.md#reset-a-disposable-local-test-runtime).
 
-`--all` removes runtime data, registered internal outputs, and `apps/`, including all Accounts. It retains the writer lock file so concurrent processes cannot switch to a different lock inode; the next initialization starts with no Accounts. Unrelated root files, external output directories, system-keyring keys and platform grants are preserved. The preview lists preserved external output roots; a damaged index produces a warning, and unrecognized output locations remain untouched. Source, environment and home-directory roots are rejected; symlinks are not followed into other directories. If filesystem cleanup fails partway, fix the cause and rerun the idempotent command. This is a repository test helper, not a consumer Skill command or a platform revocation tool.
+`--all` removes runtime data, registered internal outputs, and `apps/`, including all Accounts. It retains the writer lock file so concurrent processes cannot switch to a different lock inode; the next initialization starts with no Accounts. Unrelated root files, external output directories, system-keyring keys and platform grants are preserved. The preview lists preserved external output roots; a damaged index produces a warning, and unrecognized output locations remain untouched. Source, environment and home-directory roots are rejected; symlinks are not followed into other directories. If cleanup fails partway, fix the cause and rerun the idempotent command. This is a repository test helper, not a consumer Skill command or a platform revocation tool.
 
 To add a cleanup parameter, add a `CleanupTarget` entry with preview and execution functions in `TARGETS`, and cover its affected/preserved state in [tests/test_reset_runtime.py](tests/test_reset_runtime.py). The script is not included in application wheels or consumer Skill packages.
 

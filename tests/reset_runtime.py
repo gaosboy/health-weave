@@ -4,7 +4,7 @@ import argparse
 import fcntl
 import os
 import stat
-from contextlib import contextmanager, closing
+from contextlib import contextmanager, closing, ExitStack
 from dataclasses import dataclass
 import json
 from pathlib import Path
@@ -42,7 +42,7 @@ def validate_root(raw_root):
         raise ResetError('Runtime data directory must not be a symbolic link')
     if (root / 'data/writer.lock').is_symlink():
         raise ResetError('Runtime lock must not be a symbolic link')
-    markers = (root / 'data/core.sqlite3', root / 'data/providers/oura/auth.sqlite3',
+    markers = (root / 'data/core.sqlite3', root / 'data/providers/oura/auth.sqlite3', root / 'data/providers/oura/health.sqlite3',
                root / 'data/output-roots.json', root / 'data/writer.lock')
     managed = [root / name for name in ('data', 'output', 'apps')]
     if any(present(p) for p in managed) and not any(present(p) for p in markers):
@@ -60,7 +60,10 @@ def maintenance_lock(paths):
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
             raise ResetError('Runtime lock must be a single regular file')
         os.fchmod(fd, 0o600)
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ResetError('Runtime is busy; stop clients before resetting') from None
         yield
     finally:
         os.close(fd)
@@ -70,8 +73,47 @@ def reject_symlink_parts(path, root):
     cursor = path
     while cursor != root:
         if cursor.is_symlink():
-            raise ResetError('Authorization database paths must not contain symbolic links')
+            raise ResetError('Managed data paths must not contain symbolic links')
         cursor = cursor.parent
+
+
+@contextmanager
+def sync_leases(paths):
+    directory = paths.data / 'sync-locks'
+    reject_symlink_parts(directory, paths.root)
+    with ExitStack() as stack:
+        for path in sorted(directory.iterdir()) if directory.exists() else ():
+            reject_symlink_parts(path, paths.root)
+            fd = os.open(path, os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK)
+            stack.callback(os.close, fd)
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise ResetError('Synchronization locks must be single regular files')
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise ResetError('A synchronization is running; stop clients before resetting') from None
+        yield
+
+
+def validate_database_path(paths, path):
+    for candidate in (path, *(Path(str(path) + suffix) for suffix in ('-wal', '-shm', '-journal'))):
+        reject_symlink_parts(candidate, paths.root)
+        if candidate.exists() and (not candidate.is_file() or candidate.stat().st_nlink != 1):
+            raise ResetError('Database files must be single regular files')
+
+
+@contextmanager
+def data_database(paths, relative, *, readonly):
+    path = paths.data / relative
+    validate_database_path(paths, path)
+    if not path.exists():
+        yield None
+        return
+    with closing(sqlite3.connect(path.as_uri() + ('?mode=ro' if readonly else '?mode=rw'), uri=True, timeout=10)) as db:
+        db.execute('PRAGMA foreign_keys=ON')
+        validate_schema(db, 'main')
+        yield db
 
 
 def validate_schema(db, prefix):
@@ -85,7 +127,7 @@ def auth_databases(paths, *, readonly):
     core = paths.data / 'core.sqlite3'
     auth = paths.data / 'providers/oura/auth.sqlite3'
     for path in (core, auth):
-        reject_symlink_parts(path, paths.root)
+        validate_database_path(paths, path)
     core_exists, auth_exists = core.exists(), auth.exists()
     if not core_exists and not auth_exists:
         yield None, None, None
@@ -112,10 +154,6 @@ def oura_plan(paths):
                 counts[table] = db.execute('SELECT count(*) FROM ' + auth + '.' + table).fetchone()[0]
         if core:
             counts['connections'] = db.execute("SELECT count(*) FROM connections WHERE source='oura'").fetchone()[0]
-            for table in ('batches', 'source_heads', 'jobs'):
-                count = db.execute('SELECT count(*) FROM ' + table + " t JOIN connections c ON c.connection_id=t.connection_id WHERE c.source='oura'").fetchone()[0]
-                if count:
-                    raise ResetError('Oura has health-processing dependencies; use --all for a complete test reset')
     return {'counts': counts, 'preserves_accounts': True}
 
 
@@ -135,6 +173,104 @@ def reset_oura(paths, plan):
                 db.execute("DELETE FROM connections WHERE source='oura'")
         if auth:
             db.execute('VACUUM ' + auth)
+
+
+UNIFIED_TABLES = ('channel_projections', 'channel_projected_heads', 'channel_projection_receipts',
+                  'unified_records', 'source_heads', 'batches', 'records', 'jobs')
+OURA_REFERENCE_TABLES = ('channel_projections', 'channel_projected_heads', 'channel_projection_receipts',
+                         'source_heads', 'batches')
+OURA_CHANNEL_TABLES = ('connections', 'revisions', 'heads', 'pages', 'page_order',
+                       'page_revisions', 'slices', 'slice_pages', 'conflicts')
+
+
+def oura_dependencies(paths):
+    counts = {table: 0 for table in (*OURA_REFERENCE_TABLES, 'jobs')}
+    with data_database(paths, 'core.sqlite3', readonly=True) as db:
+        if db:
+            for table in counts:
+                counts[table] = db.execute('SELECT count(*) FROM ' + table +
+                    " WHERE connection_id IN (SELECT connection_id FROM connections WHERE source='oura')").fetchone()[0]
+    return counts
+
+
+def oura_data_paths(paths):
+    database = paths.data / 'providers/oura/health.sqlite3'
+    return [paths.data / 'archive/oura', database,
+            *(Path(str(database) + suffix) for suffix in ('-wal', '-shm', '-journal'))]
+
+
+def validate_dependencies(paths, selected):
+    if not selected.intersection(('oura-data', 'oura-auth')):
+        return
+    dependencies = oura_dependencies(paths)
+    if any(dependencies[t] for t in OURA_REFERENCE_TABLES) and 'unified-data' not in selected:
+        raise ResetError('Oura data has unified references; also select --unified-data (and --oura-data when clearing authorization)')
+    if 'oura-auth' in selected and 'oura-data' not in selected:
+        if any(present(path) for path in oura_data_paths(paths)) or dependencies['jobs']:
+            raise ResetError('Oura authorization has channel/archive dependencies; also select --oura-data')
+
+
+def oura_data_plan(paths):
+    archive = paths.data / 'archive/oura'
+    # The final archive entry may be a symlink to unlink, never traverse its parents.
+    reject_symlink_parts(archive.parent, paths.root)
+    counts = {table: 0 for table in OURA_CHANNEL_TABLES}
+    with data_database(paths, 'providers/oura/health.sqlite3', readonly=True) as db:
+        if db:
+            for table in counts:
+                counts[table] = db.execute('SELECT count(*) FROM ' + table).fetchone()[0]
+    return {'paths': [str(path) for path in oura_data_paths(paths) if present(path)], 'counts': counts,
+            'oura_jobs': oura_dependencies(paths)['jobs'], 'preserves_accounts': True,
+            'preserves_authorization': True, 'preserves_other_source_archives': True}
+
+
+def reset_oura_data(paths, plan):
+    with data_database(paths, 'core.sqlite3', readonly=False) as db:
+        if db:
+            with db:
+                db.execute('BEGIN IMMEDIATE')
+                db.execute("DELETE FROM jobs WHERE connection_id IN (SELECT connection_id FROM connections WHERE source='oura')")
+                db.execute("UPDATE accounts SET coverage_revision=coverage_revision+1 WHERE account_id IN (SELECT account_id FROM connections WHERE source='oura')")
+    remove_paths(paths, plan)
+
+
+def unified_plan(paths):
+    counts = {table: 0 for table in UNIFIED_TABLES}
+    with data_database(paths, 'core.sqlite3', readonly=True) as db:
+        if db:
+            for table in counts:
+                counts[table] = db.execute('SELECT count(*) FROM ' + table).fetchone()[0]
+    # Oura is the only implemented private channel store. Never strand unknown outboxes.
+    providers = paths.data / 'providers'
+    reject_symlink_parts(providers, paths.root)
+    if providers.exists() and any(p.name != 'oura' and present(p / 'health.sqlite3') for p in providers.iterdir()):
+        raise ResetError('Unified reset cannot reset an unknown channel outbox; use a supported runtime or --all')
+    revisions = acknowledged = 0
+    with data_database(paths, 'providers/oura/health.sqlite3', readonly=True) as db:
+        if db:
+            revisions = db.execute('SELECT count(*) FROM revisions').fetchone()[0]
+            acknowledged = db.execute('SELECT count(*) FROM revisions WHERE acknowledged!=0').fetchone()[0]
+    return {'counts': counts, 'oura_revisions_retained': revisions,
+            'oura_acknowledgements_to_reset': acknowledged,
+            'preserves_accounts': True, 'preserves_authorization': True,
+            'preserves_channel_payloads_and_archives': True, 'preserves_policies_and_outputs': True}
+
+
+def reset_unified(paths, plan):
+    # Requeue first, then clear core in a separate transaction: cross-file WAL
+    # commits are not assumed atomic. An interrupted core clear remains replay-safe.
+    with data_database(paths, 'providers/oura/health.sqlite3', readonly=False) as db:
+        if db:
+            with db:
+                db.execute('BEGIN IMMEDIATE')
+                db.execute('UPDATE revisions SET acknowledged=0 WHERE acknowledged!=0')
+    with data_database(paths, 'core.sqlite3', readonly=False) as db:
+        if db:
+            with db:
+                db.execute('BEGIN IMMEDIATE')
+                for table in UNIFIED_TABLES:
+                    db.execute('DELETE FROM ' + table)
+                db.execute('UPDATE accounts SET data_revision=data_revision+1,coverage_revision=coverage_revision+1')
 
 
 def output_locations(paths):
@@ -195,6 +331,8 @@ class CleanupTarget:
 # Add a target here and regression tests when another kind of state needs reset.
 # No discovery/plugins, arbitrary path deletion, or shell command execution.
 TARGETS = (
+    CleanupTarget('unified-data', 'Clear unified health data, projections, receipts and jobs; requeue retained Oura revisions; keep Accounts and authorization', unified_plan, reset_unified),
+    CleanupTarget('oura-data', 'Clear Oura channel database, raw archives and sync jobs; keep Accounts and authorization', oura_data_plan, reset_oura_data),
     CleanupTarget('oura-auth', 'Clear Oura application credentials, sessions, bindings and connections; keep Accounts', oura_plan, reset_oura),
     CleanupTarget('outputs', 'Remove registered output directories inside this runtime; keep data and external outputs', outputs_plan, remove_paths),
     CleanupTarget('all', 'Remove runtime data, output/ and apps/; Accounts return to uninitialized state', all_plan, remove_paths),
@@ -213,6 +351,7 @@ def reset(runtime_dir, targets, *, apply=False):
     def prepare():
         # Revalidate after acquiring the lock; preflight every target before mutation.
         validate_root(runtime_dir)
+        validate_dependencies(paths, set(targets))
         _, external, warnings = output_locations(paths)
         return {'runtime_dir': str(paths.root), 'applied': apply,
                 'targets': [t.flag for t in selected],
@@ -222,7 +361,7 @@ def reset(runtime_dir, targets, *, apply=False):
 
     if not apply or not paths.root.exists():
         return prepare()
-    with maintenance_lock(paths):
+    with maintenance_lock(paths), sync_leases(paths):
         result = prepare()
         for target in selected:
             target.execute(paths, result['plan'][target.flag])
@@ -230,7 +369,7 @@ def reset(runtime_dir, targets, *, apply=False):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__, epilog='Default is preview. --apply changes local state; no platform revocation or system-keyring deletion. External output directories and unrelated root files are preserved.')
+    parser = argparse.ArgumentParser(description=__doc__, epilog='Default is preview. --apply changes local state across all Accounts in the selected runtime; no platform revocation or system-keyring deletion. External output directories and unrelated root files are preserved.')
     parser.add_argument('--runtime-dir', type=Path, default=Path.home() / '.health-weave/record')
     parser.add_argument('--apply', action='store_true', help='Execute the selected cleanup; otherwise only preview')
     for target in TARGETS:
@@ -246,7 +385,7 @@ def main(argv=None):
         return 1
     except (OSError, sqlite3.Error, HealthError):
         # No database rows, paths from exceptions, credentials or raw payloads logged.
-        print(json.dumps({'ok': False, 'error': 'Reset refused or failed; verify the runtime path, schema and dependencies. Stop running clients first. Filesystem cleanup may be partial; rerun after resolving the cause.'}))
+        print(json.dumps({'ok': False, 'error': 'Reset refused or failed; verify the runtime path, schema and dependencies. Stop running clients first. Cleanup may be partial; rerun the same targets after resolving the cause.'}))
         return 1
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
