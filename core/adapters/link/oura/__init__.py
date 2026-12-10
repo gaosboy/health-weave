@@ -147,7 +147,8 @@ class OuraLink:
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
         url = profile['authorize'] + '?' + urlencode(dict(response_type='code', client_id=client_id,
             redirect_uri=redirect_uri, state=state, code_challenge=challenge, code_challenge_method='S256'))
-        return {'session_id': session_id, 'authorization_url': url, 'redirect_uri': redirect_uri, 'expires_in': 600, 'account_id': owner, 'actor_account_id': actor, 'authorization_server': authorization_server, 'expected_issuer': profile['issuer']}
+        return {'session_id': session_id, 'authorization_url': url, 'redirect_uri': redirect_uri, 'expires_in': 600, 'account_id': owner, 'actor_account_id': actor, 'authorization_server': authorization_server,
+                'expected_issuer': profile['issuer'], 'expected_issuers': list(profile['callback_issuers'])}
 
     def _session(self, db, actor, owner, session_id):
         row = db.execute('SELECT * FROM sessions WHERE session_id=? AND actor_account_id=? AND account_id=?',
@@ -163,7 +164,7 @@ class OuraLink:
             if not isinstance(state, str) or not secrets.compare_digest(row['state_hash'], hashlib.sha256(state.encode()).hexdigest()):
                 raise HealthError('OAUTH_STATE_INVALID', 'Callback state does not match this authorization')
             profile = server_profile(row['authorization_server'])
-            if issuer is not None and issuer != profile['issuer']:
+            if issuer is not None and issuer not in profile['callback_issuers']:
                 raise HealthError('OAUTH_ISSUER_INVALID', 'Callback issuer does not match the selected Oura authorization server')
             if row['status'] != 'waiting' or row['expires_at'] < time.time():
                 raise HealthError('AUTHORIZATION_EXPIRED', 'Start a new authorization or use oura recover for saved tokens')

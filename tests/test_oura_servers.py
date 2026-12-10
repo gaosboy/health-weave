@@ -52,6 +52,36 @@ class OuraServerTests(unittest.TestCase):
             issuer='https://moi.ouraring.com/oauth/v2/ext/oauth-anonymous')
         self.assertEqual(len(ops.connections.list()), 1)
 
+    def test_cloud_entry_accepts_modern_issuer_without_changing_token_server(self):
+        ops = self.setup_ops()
+        session = ops.authorization.prepare('oura', client_id='synthetic-client', client_secret='synthetic-secret',
+            redirect_uri='http://localhost:8765/callback')
+        self.assertEqual(session['expected_issuer'], 'https://moi.ouraring.com/oauth/v2/ext/oauth-anonymous')
+        self.assertEqual(set(session['expected_issuers']),
+            {'https://cloud.ouraring.com', 'https://moi.ouraring.com/oauth/v2/ext/oauth-anonymous'})
+        state = parse_qs(urlsplit(session['authorization_url']).query)['state'][0]
+        for issuer in ('https://attacker.invalid', 'https://moi.ouraring.com.attacker.invalid/oauth/v2/ext/oauth-anonymous',
+                       'https://moi.ouraring.com/oauth/v2/ext/oauth-anonymous/', ''):
+            with self.subTest(issuer=issuer), self.assertRaises(HealthError) as error:
+                ops.authorization.complete('oura', session['session_id'], state=state, code='synthetic-code', issuer=issuer)
+            self.assertEqual(error.exception.code, 'OAUTH_ISSUER_INVALID')
+        self.assertEqual(self.platform.calls, [])
+        ops.authorization.complete('oura', session['session_id'], state=state, code='synthetic-code',
+            issuer='https://moi.ouraring.com/oauth/v2/ext/oauth-anonymous')
+        self.assertEqual(len(ops.connections.list()), 1)
+        self.assertEqual(self.platform.calls[0][0], 'https://api.ouraring.com/oauth/token')
+        self.assertEqual(self.platform.calls[0][1]['redirect_uri'], 'http://localhost:8765/callback')
+
+    def test_explicit_modern_session_does_not_accept_cloud_issuer(self):
+        ops = self.setup_ops()
+        session = self.prepare(ops)
+        state = parse_qs(urlsplit(session['authorization_url']).query)['state'][0]
+        with self.assertRaises(HealthError) as error:
+            ops.authorization.complete('oura', session['session_id'], state=state, code='synthetic-code',
+                issuer='https://cloud.ouraring.com')
+        self.assertEqual(error.exception.code, 'OAUTH_ISSUER_INVALID')
+        self.assertEqual(self.platform.calls, [])
+
     def test_legacy_mode_is_pinned_even_when_same_app_starts_modern_session(self):
         ops = self.setup_ops()
         old = ops.authorization.prepare('oura', client_id='synthetic-client', client_secret='synthetic-secret',

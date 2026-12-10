@@ -7,16 +7,22 @@ from urllib.request import Request, build_opener, HTTPRedirectHandler
 from .... import __version__
 from ....language.models import HealthError
 
+OURA_ISSUER = 'https://moi.ouraring.com/oauth/v2/ext/oauth-anonymous'
+
 SERVERS = {
     'modern': {
         'authorize': 'https://moi.ouraring.com/oauth/v2/ext/oauth-authorize',
         'token': 'https://moi.ouraring.com/oauth/v2/ext/oauth-token',
-        'issuer': 'https://moi.ouraring.com/oauth/v2/ext/oauth-anonymous',
+        'issuer': OURA_ISSUER,
+        'callback_issuers': (OURA_ISSUER,),
     },
     'legacy': {
         'authorize': 'https://cloud.ouraring.com/oauth/authorize',
         'token': 'https://api.ouraring.com/oauth/token',
-        'issuer': 'https://cloud.ouraring.com',
+        # Cloud is also an entry gateway to Oura's modern authorization server.
+        # Keep its documented API token pair; never route tokens from callback input.
+        'issuer': OURA_ISSUER,
+        'callback_issuers': (OURA_ISSUER, 'https://cloud.ouraring.com'),
     },
 }
 

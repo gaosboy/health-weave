@@ -174,7 +174,7 @@ def bind(runtime, *, actor=None, account_id=None, port=8765, timeout=600, author
     state = parse_qs(urlsplit(session['authorization_url']).query)['state'][0]
     confirmed = False
     try:
-        with OAuthCallback(port=port, state=state, path=urlsplit(session['redirect_uri']).path, expected_issuer=session['expected_issuer'],
+        with OAuthCallback(port=port, state=state, path=urlsplit(session['redirect_uri']).path, expected_issuers=session['expected_issuers'],
             complete=lambda **callback: ops.authorization.complete('oura', session['session_id'], account_id=owner.account_id, **callback)) as server:
             display('\n[2/3] Authorize your Oura account in the browser', 'heading')
             display('Sign in and authorize. If the browser does not open automatically, visit this URL:', 'warning')

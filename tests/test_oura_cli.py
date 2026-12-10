@@ -65,6 +65,31 @@ class CallbackTests(unittest.TestCase):
         thread.join()
         self.assertEqual(responses, [400, 400, 400, 404, 200])
 
+    def test_cloud_issuer_allowlist_still_rejects_foreign_issuer_bad_state_and_duplicate_iss(self):
+        from core.infrastructure.oauth_callback import OAuthCallback
+        modern = 'https://moi.ouraring.com/oauth/v2/ext/oauth-anonymous'
+        saved, responses = [], []
+        def complete(**values):
+            saved.append(values)
+            return 'confirmed'
+        with OAuthCallback(port=0, state='expected-state', complete=complete, path='/oura/callback',
+                           expected_issuers=('https://cloud.ouraring.com', modern)) as server:
+            def browser():
+                for params in (
+                    {'state': 'expected-state', 'code': 'synthetic', 'iss': 'https://attacker.invalid'},
+                    {'state': 'wrong-state', 'code': 'synthetic', 'iss': modern},
+                    {'state': 'expected-state', 'code': 'synthetic', 'iss': [modern, modern]},
+                    {'state': 'expected-state', 'code': 'synthetic', 'iss': modern},
+                ):
+                    responses.append(self.fetch(server, urlencode(params, doseq=True))[0])
+            thread = threading.Thread(target=browser)
+            thread.start()
+            self.assertEqual(server.wait(timeout=3), 'confirmed')
+            thread.join()
+        self.assertEqual(responses, [400, 400, 400, 200])
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0]['issuer'], modern)
+
     def test_timeout_and_failed_save_never_show_success(self):
         server = self.server()
         with self.assertRaises(HealthError) as error:
@@ -145,13 +170,22 @@ class WizardTests(unittest.TestCase):
             output = io.StringIO()
             browsers = []
             redirects = []
+            responses = []
             def open_browser(url):
                 self.assertEqual(urlsplit(url).netloc, 'cloud.ouraring.com')
                 query = parse_qs(urlsplit(url).query)
                 self.assertNotIn('scope', query)
                 redirects.append(query['redirect_uri'][0])
-                callback = query['redirect_uri'][0] + '?' + urlencode({'state': query['state'][0], 'code': 'synthetic-code'})
-                thread = threading.Thread(target=lambda: urlopen(callback, timeout=3).close())
+                callback = query['redirect_uri'][0] + '?' + urlencode({'state': query['state'][0], 'code': 'synthetic-code',
+                    'iss': 'https://moi.ouraring.com/oauth/v2/ext/oauth-anonymous'})
+                def visit():
+                    try:
+                        with urlopen(callback, timeout=3) as response:
+                            responses.append(response.status)
+                    except HTTPError as error:
+                        with error:
+                            responses.append(error.code)
+                thread = threading.Thread(target=visit)
                 thread.start()
                 browsers.append(thread)
                 return True
@@ -164,6 +198,7 @@ class WizardTests(unittest.TestCase):
                 thread.join()
             self.assertEqual(result.account_id, family.account_id)
             self.assertEqual(redirects, [f'http://localhost:{port}/callback'])
+            self.assertEqual(responses, [200])
             self.assertIn('5', output.getvalue())
             self.assertNotIn('synthetic-secret', output.getvalue())
             self.assertEqual(runtime.operations(primary.account_id).connections.list(), [])

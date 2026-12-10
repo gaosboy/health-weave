@@ -28,7 +28,8 @@ class RefreshTests(unittest.TestCase):
         self.link=OuraLink(self.runtime.paths,self.runtime.archive,request=request)
         session=self.link.prepare('actor','owner',client_id='synthetic-client',client_secret='synthetic-secret',redirect_uri='http://localhost:8765/oura/callback')
         state=parse_qs(urlsplit(session['authorization_url']).query)['state'][0]
-        self.connection=self.link.complete('actor','owner',session['session_id'],state=state,code='synthetic-code')
+        self.connection=self.link.complete('actor','owner',session['session_id'],state=state,code='synthetic-code',
+            issuer='https://moi.ouraring.com/oauth/v2/ext/oauth-anonymous')
         self.link.confirm(self.connection)
         with self.link._store().connect() as db: db.execute('UPDATE bindings SET expires_at=?',(time.time()-1,))
     def test_expired_refresh_saves_pair_and_uses_same_server(self):

@@ -19,7 +19,9 @@ if(seconds<=0){clearInterval(timer);window.close();}},1000);</script>'''
 
 
 class OAuthCallback:
-    def __init__(self, *, port, state, complete, path='/callback', expected_issuer=None):
+    def __init__(self, *, port, state, complete, path='/callback', expected_issuer=None, expected_issuers=None):
+        accepted_issuers = (frozenset(expected_issuers) if expected_issuers is not None else
+                            frozenset((expected_issuer,)) if expected_issuer is not None else None)
         self.state, self.complete, self.path = state, complete, path
         self.done, self.result, self.error = False, None, None
         self._callback = None
@@ -70,7 +72,7 @@ class OAuthCallback:
                     state = params.get('state', [''])[0]
                     if not secrets.compare_digest(state.encode(), receiver.state.encode()):
                         raise ValueError()
-                    if expected_issuer is not None and 'iss' in params and params['iss'][0] != expected_issuer:
+                    if accepted_issuers is not None and 'iss' in params and params['iss'][0] not in accepted_issuers:
                         raise ValueError()
                     code, error = params.get('code', [''])[0], params.get('error', [''])[0]
                     if bool(code) == bool(error):
