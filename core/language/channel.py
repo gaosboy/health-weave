@@ -1,5 +1,7 @@
 """Committed, immutable channel revision references passed from Link to Engine."""
 from dataclasses import dataclass
+import json
+from uuid import NAMESPACE_URL, uuid5
 
 
 @dataclass(frozen=True)
@@ -14,3 +16,8 @@ class ChannelRevision:
     archive_id: str
     payload_hash: str
     acquisition_sequence: int
+
+    @property
+    def channel_record_id(self) -> str:
+        identity = (self.account_id, self.connection_id, self.resource, self.upstream_id)
+        return str(uuid5(NAMESPACE_URL, 'health-weave/channel/' + json.dumps(identity)))

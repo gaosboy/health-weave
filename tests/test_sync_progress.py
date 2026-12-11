@@ -110,7 +110,7 @@ class ProgressTests(unittest.TestCase):
     def test_partial_integration_is_distinct_from_successful_collection(self):
         self.bind()
         self.link.transport = lambda *a, **kw: self.page([{'id': 'synthetic', 'day': '2026-01-01'}])
-        self.link.map_revision = lambda _: (_ for _ in ()).throw(HealthError('MAPPING_FAILED', 'Synthetic mapping failure'))
+        self.runtime.engine.integrators['oura'].integrate = lambda *_: (_ for _ in ()).throw(HealthError('MAPPING_FAILED', 'Synthetic mapping failure'))
         code, out, err = self.cli()
         self.assertEqual(code, 1)
         self.assertIn('PARTIAL', out)

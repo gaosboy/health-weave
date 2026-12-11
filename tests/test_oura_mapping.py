@@ -10,8 +10,12 @@ from core.language.health.entities import (
     EntityRelation, SourceReference, SignalSeries, SignalSample, Projection,
     decode_payload, ENTITY_TYPES,
 )
-from core.adapters.link.oura.mapper import map_revision, MAPPING_INVENTORY, mapping_coverage
-from core.adapters.merge.entities import compatible_group_key, select_group
+from core.adapters.integration.oura import OuraIntegrator
+from core.adapters.integration.oura.builder import MAPPING_INVENTORY, mapping_coverage
+
+
+def map_revision(revision):
+    return OuraIntegrator().integrate(revision, None).outputs
 
 
 def revision(resource, payload, **changes):
@@ -21,14 +25,6 @@ def revision(resource, payload, **changes):
                   acquisition_sequence=9)
     values.update(changes)
     return SimpleNamespace(**values)
-
-
-def candidate(payload, **changes):
-    value = dict(account_id='owner', source='oura', connection_id='conn',
-                 upstream_id='a', key='value', entity_type='observation', payload=payload,
-                 acquisition_sequence=9, revision=2)
-    value.update(changes)
-    return value
 
 
 class PublicEntitiesTests(unittest.TestCase):
@@ -183,23 +179,6 @@ class OuraMappingTests(unittest.TestCase):
         self.assertEqual(map_revision(revision('sleep', {'id': 's', 'type': 'deleted'})), ())
 
 
-class EntityMergeTests(unittest.TestCase):
-    def test_method_aggregation_and_cycle_context_prevent_conflation(self):
-        variants = [Observation('hrv', 20, 'ms', method=m) for m in ('sdnn', 'rmssd', 'oura_unknown')]
-        self.assertEqual(len({compatible_group_key(candidate(p)) for p in variants}), 3)
-        self.assertNotEqual(compatible_group_key(candidate(Observation('step_count', 10, 'count', aggregation='interval_sum', context='cycle'))),
-                            compatible_group_key(candidate(Observation('step_count', 10, 'count', aggregation='interval_sum', context='calendar_day'))))
-
-    def test_source_event_identity_and_verified_import_dedup(self):
-        p = Observation('heart_rate', 60, 'bpm')
-        a, b = candidate(p), candidate(p, source='apple', connection_id='apple')
-        self.assertNotEqual(compatible_group_key(a), compatible_group_key(b))
-        a['origin_identity'] = b['origin_identity'] = ('oura', 'original-id', 'heart_rate')
-        self.assertEqual(compatible_group_key(a), compatible_group_key(b))
-        self.assertIs(select_group([b, a], SimpleNamespace(sources=('oura', 'apple'))), a)
-        with self.assertRaises(ValueError):
-            select_group([a, candidate(Observation('hrv', 20, 'ms'))])
-
 class MappingSemanticRegressions(unittest.TestCase):
     def test_snapshot_and_reporting_times_are_not_invented_instants(self):
         from core.language.health.entities import Annotation
@@ -228,12 +207,6 @@ class MappingSemanticRegressions(unittest.TestCase):
             with self.subTest(make=make), self.assertRaises(ValueError):
                 make()
 
-    def test_verified_origin_dedup_survives_different_mapper_child_names(self):
-        p = Observation('heart_rate', 60, 'bpm')
-        a = candidate(p, key='heartrate:bpm', origin_identity=('oura', 'original-id', 'bpm'))
-        b = candidate(p, source='apple', key='HKQuantity:primary', origin_identity=('oura', 'original-id', 'bpm'))
-        self.assertEqual(compatible_group_key(a), compatible_group_key(b))
-
     def test_nested_field_states_and_unknown_additive_fields_are_visible(self):
         p = map_revision(revision('daily_readiness', dict(id='r', contributors={'resting_heart_rate': None})))[0]
         self.assertEqual(p.field_states['contributors.resting_heart_rate'], 'explicit_null')
@@ -247,22 +220,12 @@ class MappingSemanticRegressions(unittest.TestCase):
         self.assertEqual(p.payload.quantities[0].value, -0.2)
         self.assertEqual(p.payload.quantities[0].unit, 'oura_resilience_native')
 
-class StableMergeIdentityTests(unittest.TestCase):
-    def test_optional_scores_update_values_without_changing_source_event_identity(self):
-        first = candidate(DailyActivity(steps=0), entity_type='daily_activity')
-        later = candidate(DailyActivity(steps=10, scores=(Score('oura', 'activity', 80),)), entity_type='daily_activity')
-        self.assertEqual(compatible_group_key(first), compatible_group_key(later))
-
-
 class OriginProjectionTests(unittest.TestCase):
     def test_verified_origin_crosses_projection_boundary_as_typed_identity(self):
         from core.language.health.entities import OriginIdentity
         origin = OriginIdentity('oura', 'heartrate', 'original-id', 'bpm')
         p = Projection('bpm', 'observation', Observation('heart_rate', 60, 'bpm'), origin_identity=origin)
         self.assertEqual(asdict(p)['origin_identity']['upstream_id'], 'original-id')
-        a = candidate(p.payload, origin_identity=origin)
-        b = candidate(p.payload, source='apple', origin_identity=origin)
-        self.assertEqual(compatible_group_key(a), compatible_group_key(b))
         with self.assertRaises(ValueError):
             Projection('bpm', 'observation', p.payload, origin_identity={'raw': 'payload'})
 
@@ -271,7 +234,7 @@ class MappingBudgetTests(unittest.TestCase):
         from unittest.mock import patch
         from core.language.models import HealthError
         data = dict(id='dense',day='2026-01-01',sleep_phase_30_sec='12'*2500)
-        with patch('core.adapters.link.oura.mapper.Projection',side_effect=AssertionError('Preflight must reject before allocating projections')):
+        with patch('core.adapters.integration.oura.builder.Projection',side_effect=AssertionError('Preflight must reject before allocating projections')):
             with self.assertRaises(HealthError) as failure:
                 map_revision(revision('sleep',data))
         self.assertEqual(failure.exception.code,'MAPPING_BUDGET')
@@ -281,7 +244,7 @@ class MappingBudgetTests(unittest.TestCase):
         from unittest.mock import patch
         from core.language.models import HealthError
         data = dict(id='dense',day='2026-01-01',heart_rate={'interval':1,'timestamp':'2026-01-01T00:00:00Z','items':[60]*100000})
-        with patch('core.adapters.link.oura.mapper.SignalSample',side_effect=AssertionError('Oversized series must not materialize samples')):
+        with patch('core.adapters.integration.oura.builder.SignalSample',side_effect=AssertionError('Oversized series must not materialize samples')):
             with self.assertRaises(HealthError) as failure:
                 map_revision(revision('sleep',data))
         self.assertEqual(failure.exception.code,'MAPPING_BUDGET')
@@ -289,7 +252,7 @@ class MappingBudgetTests(unittest.TestCase):
     def test_coverage_traversal_is_constant_per_revision_in_serial_mapping(self):
         import threading
         from unittest.mock import patch
-        from core.adapters.link.oura import mapper
+        from core.adapters.integration.oura import builder as mapper
         original = mapper.mapping_coverage
         traversals = []
         calling_thread = threading.get_ident()
@@ -321,7 +284,7 @@ class NormalRecordBudgetTests(unittest.TestCase):
 
 class ProjectionBudgetAccountingTests(unittest.TestCase):
     def test_preflight_includes_fixed_parent_and_assessment_projections(self):
-        from core.adapters.link.oura import mapper
+        from core.adapters.integration.oura import builder as mapper
         from unittest.mock import patch
         from core.language.models import HealthError
         with patch.object(mapper,'MAX_PROJECTIONS',4):
@@ -334,3 +297,11 @@ class ProjectionBudgetAccountingTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ActivityTargetTests(unittest.TestCase):
+    def test_activity_above_distance_target_preserves_signed_difference(self):
+        record = revision('daily_activity', {'id': 'day', 'day': '2026-01-01', 'meters_to_target': -25})
+        output, = OuraIntegrator().integrate(record, None).outputs
+        quantity, = output.payload.quantities
+        self.assertEqual((quantity.name, quantity.value, quantity.unit), ('meters_to_target', -25, 'm'))

@@ -16,6 +16,7 @@ import sys
 REPOSITORY = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPOSITORY))
 from core.config import RuntimePaths
+from core.engine.storage.schema import SCHEMA
 from core.infrastructure.files import private_directory
 from core.language.models import HealthError
 
@@ -112,13 +113,13 @@ def data_database(paths, relative, *, readonly):
         return
     with closing(sqlite3.connect(path.as_uri() + ('?mode=ro' if readonly else '?mode=rw'), uri=True, timeout=10)) as db:
         db.execute('PRAGMA foreign_keys=ON')
-        validate_schema(db, 'main')
+        validate_schema(db, 'main', versions=(1, 2) if relative == 'core.sqlite3' else (1,))
         yield db
 
 
-def validate_schema(db, prefix):
+def validate_schema(db, prefix, *, versions=(1,)):
     rows = db.execute('SELECT version FROM ' + prefix + '.metadata').fetchall()
-    if len(rows) != 1 or rows[0][0] != 1:
+    if len(rows) != 1 or rows[0][0] not in versions:
         raise ResetError('Unsupported database schema; use --all to discard the test runtime')
 
 
@@ -142,7 +143,7 @@ def auth_databases(paths, *, readonly):
             db.execute('ATTACH DATABASE ? AS oura_auth', (auth.as_uri() + mode,))
         for prefix in (core_prefix, auth_prefix):
             if prefix:
-                validate_schema(db, prefix)
+                validate_schema(db, prefix, versions=(1, 2) if prefix == core_prefix else (1,))
         yield db, core_prefix, auth_prefix
 
 
@@ -175,19 +176,21 @@ def reset_oura(paths, plan):
             db.execute('VACUUM ' + auth)
 
 
-UNIFIED_TABLES = ('channel_projections', 'channel_projected_heads', 'channel_projection_receipts',
-                  'unified_records', 'source_heads', 'batches', 'records', 'jobs')
-OURA_REFERENCE_TABLES = ('channel_projections', 'channel_projected_heads', 'channel_projection_receipts',
-                         'source_heads', 'batches')
+LEGACY_CHANNEL_TABLES = ('channel_projections', 'channel_projected_heads', 'channel_projection_receipts')
+CHANNEL_TABLES = ('channel_records', 'channel_integration_receipts')
+COMMON_HEALTH_TABLES = ('unified_records', 'source_heads', 'batches', 'records', 'jobs')
+UNIFIED_TABLES = (*COMMON_HEALTH_TABLES, *CHANNEL_TABLES)
 OURA_CHANNEL_TABLES = ('connections', 'revisions', 'heads', 'pages', 'page_order',
                        'page_revisions', 'slices', 'slice_pages', 'conflicts')
 
 
 def oura_dependencies(paths):
-    counts = {table: 0 for table in (*OURA_REFERENCE_TABLES, 'jobs')}
+    counts = {}
     with data_database(paths, 'core.sqlite3', readonly=True) as db:
         if db:
-            for table in counts:
+            version = db.execute('SELECT version FROM metadata').fetchone()[0]
+            references = CHANNEL_TABLES if version == 2 else LEGACY_CHANNEL_TABLES
+            for table in (*references, 'source_heads', 'batches', 'jobs'):
                 counts[table] = db.execute('SELECT count(*) FROM ' + table +
                     " WHERE connection_id IN (SELECT connection_id FROM connections WHERE source='oura')").fetchone()[0]
     return counts
@@ -200,13 +203,17 @@ def oura_data_paths(paths):
 
 
 def validate_dependencies(paths, selected):
+    if 'unified-data' in selected and 'oura-data' not in selected:
+        with data_database(paths, 'core.sqlite3', readonly=True) as db:
+            if db and db.execute('SELECT version FROM metadata').fetchone()[0] == 1:
+                raise ResetError('Old core schema requires --unified-data and --oura-data together')
     if not selected.intersection(('oura-data', 'oura-auth')):
         return
     dependencies = oura_dependencies(paths)
-    if any(dependencies[t] for t in OURA_REFERENCE_TABLES) and 'unified-data' not in selected:
+    if any(count for table, count in dependencies.items() if table != 'jobs') and 'unified-data' not in selected:
         raise ResetError('Oura data has unified references; also select --unified-data (and --oura-data when clearing authorization)')
     if 'oura-auth' in selected and 'oura-data' not in selected:
-        if any(present(path) for path in oura_data_paths(paths)) or dependencies['jobs']:
+        if any(present(path) for path in oura_data_paths(paths)) or dependencies.get('jobs'):
             raise ResetError('Oura authorization has channel/archive dependencies; also select --oura-data')
 
 
@@ -220,7 +227,7 @@ def oura_data_plan(paths):
             for table in counts:
                 counts[table] = db.execute('SELECT count(*) FROM ' + table).fetchone()[0]
     return {'paths': [str(path) for path in oura_data_paths(paths) if present(path)], 'counts': counts,
-            'oura_jobs': oura_dependencies(paths)['jobs'], 'preserves_accounts': True,
+            'oura_jobs': oura_dependencies(paths).get('jobs', 0), 'preserves_accounts': True,
             'preserves_authorization': True, 'preserves_other_source_archives': True}
 
 
@@ -236,8 +243,12 @@ def reset_oura_data(paths, plan):
 
 def unified_plan(paths):
     counts = {table: 0 for table in UNIFIED_TABLES}
+    version = None
     with data_database(paths, 'core.sqlite3', readonly=True) as db:
         if db:
+            version = db.execute('SELECT version FROM metadata').fetchone()[0]
+            if version == 1:
+                counts = {table: 0 for table in (*COMMON_HEALTH_TABLES, *LEGACY_CHANNEL_TABLES)}
             for table in counts:
                 counts[table] = db.execute('SELECT count(*) FROM ' + table).fetchone()[0]
     # Oura is the only implemented private channel store. Never strand unknown outboxes.
@@ -250,7 +261,7 @@ def unified_plan(paths):
         if db:
             revisions = db.execute('SELECT count(*) FROM revisions').fetchone()[0]
             acknowledged = db.execute('SELECT count(*) FROM revisions WHERE acknowledged!=0').fetchone()[0]
-    return {'counts': counts, 'oura_revisions_retained': revisions,
+    return {'counts': counts, 'core_schema': version, 'oura_revisions_retained': revisions,
             'oura_acknowledgements_to_reset': acknowledged,
             'preserves_accounts': True, 'preserves_authorization': True,
             'preserves_channel_payloads_and_archives': True, 'preserves_policies_and_outputs': True}
@@ -266,11 +277,25 @@ def reset_unified(paths, plan):
                 db.execute('UPDATE revisions SET acknowledged=0 WHERE acknowledged!=0')
     with data_database(paths, 'core.sqlite3', readonly=False) as db:
         if db:
+            db.execute('PRAGMA secure_delete=ON')
             with db:
                 db.execute('BEGIN IMMEDIATE')
-                for table in UNIFIED_TABLES:
+                for table in COMMON_HEALTH_TABLES:
                     db.execute('DELETE FROM ' + table)
+                if plan['core_schema'] == 1:
+                    # This explicit reset discards old health tables without translating rows.
+                    for table in ('unified_records', *LEGACY_CHANNEL_TABLES):
+                        db.execute('DROP TABLE ' + table)
+                    db.execute('UPDATE metadata SET version=2')
+                    for statement in SCHEMA.split(';'):
+                        if statement.strip():
+                            db.execute(statement)
+                else:
+                    for table in CHANNEL_TABLES:
+                        db.execute('DELETE FROM ' + table)
                 db.execute('UPDATE accounts SET data_revision=data_revision+1,coverage_revision=coverage_revision+1')
+            if plan['core_schema'] == 1:
+                db.execute('VACUUM')
 
 
 def output_locations(paths):
@@ -331,7 +356,7 @@ class CleanupTarget:
 # Add a target here and regression tests when another kind of state needs reset.
 # No discovery/plugins, arbitrary path deletion, or shell command execution.
 TARGETS = (
-    CleanupTarget('unified-data', 'Clear unified health data, projections, receipts and jobs; requeue retained Oura revisions; keep Accounts and authorization', unified_plan, reset_unified),
+    CleanupTarget('unified-data', 'Clear unified health data, associations, receipts and jobs; requeue retained Oura revisions; keep Accounts and authorization', unified_plan, reset_unified),
     CleanupTarget('oura-data', 'Clear Oura channel database, raw archives and sync jobs; keep Accounts and authorization', oura_data_plan, reset_oura_data),
     CleanupTarget('oura-auth', 'Clear Oura application credentials, sessions, bindings and connections; keep Accounts', oura_plan, reset_oura),
     CleanupTarget('outputs', 'Remove registered output directories inside this runtime; keep data and external outputs', outputs_plan, remove_paths),

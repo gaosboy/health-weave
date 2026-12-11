@@ -1,6 +1,7 @@
 """Public caller-bound operations; applications do not reach Engine internals."""
 from dataclasses import dataclass
 from ..engine.sync import SyncService
+from ..engine.channel_sync import ChannelSyncService
 from ..language.models import TimeRange
 
 
@@ -92,6 +93,16 @@ class IntegrationOperations:
     def rebuild(self, *, account_id='self', policy=None):
         return self.service.rebuild(self.context, account_id, policy)
 
+    def related(self, *, account_id='self', channel_record_id=None, entity_id=None,
+                limit=100, cursor=None, include_inactive=False):
+        return ChannelSyncService(self.service.engine).related(
+            self.context, account_id, channel_record_id=channel_record_id, entity_id=entity_id,
+            limit=limit, cursor=cursor, include_inactive=include_inactive)
+
+    def reintegrate(self, *, account_id='self', connection_id=None, source=None, items=None):
+        return ChannelSyncService(self.service.engine).reintegrate(
+            self.context, account_id=account_id, connection_id=connection_id, source=source, items=items)
+
 
 @dataclass
 class DataOperations:
@@ -116,7 +127,10 @@ class Operations:
         self._engine = engine
 
     def sources(self):
-        return [link.describe() for link in self._engine.links.values()]
+        return [{**link.describe(), **(
+            {'integrator_version': self._engine.integrators[source].version}
+            if source in self._engine.integrators else {})}
+            for source, link in self._engine.links.items()]
 
     def job(self, operation_id):
         return self._engine.job(self.context, operation_id)

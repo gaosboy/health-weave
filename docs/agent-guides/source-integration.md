@@ -8,7 +8,7 @@ For a concise development example, see the [Oura binding and synchronization cas
 
 ## Platform evidence
 
-Before implementing a Link, read the local specification and check the official documentation. Record snapshot, API, and mapper versions and differences; do not infer support from a target design or the mere presence of an endpoint.
+Before implementing a Link, read the local specification and check the official documentation. Record snapshot, API, and integrator versions and differences; do not infer support from a target design or the mere presence of an endpoint.
 
 | Source | Local references | Official reference | Current scope |
 | --- | --- | --- | --- |
@@ -35,7 +35,7 @@ Use registry resource → bounded slice → cursor page order with one in-flight
 
 ## Channel integrator rules
 
-Apply these rules when upgrading the framework and implementing channel integrators. The current Oura runtime still uses the Link mapper and `EntityMerge`. See the [detailed design](../superpowers/specs/2026-12-11-channel-integrators-design.md) and [implemented capabilities](../design/runtime.md).
+Apply these rules when implementing or changing channel integrators. Oura is the reference implementation. See the [detailed design](../superpowers/specs/2026-12-11-channel-integrators-design.md) and [implemented capabilities](../design/runtime.md).
 
 1. Register one integrator per channel. Engine calls its standard entry point with one committed channel revision. The entry point dispatches by resource or record type to domain rules, such as sleep and workout. Rules return typed results. Framework code owns persistence and transaction handling.
 2. A single channel record can produce one or several unified records. Each unified record has exactly one channel record as its source. Keep distinct source records separate, including those with the same event time or origin. Explicit channel-only data or deletion may produce no unified records.

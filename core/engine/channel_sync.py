@@ -1,14 +1,13 @@
 """Channel-first sync orchestration. Platform protocols and stores remain in Link."""
 from contextlib import contextmanager
-from dataclasses import asdict
 from datetime import date, datetime, timedelta, timezone as utc_timezone
-from hashlib import sha256
 import fcntl
 import json
 import os
 import uuid
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from .channel_integration import integrate, related
 from .service import encode
 from ..infrastructure.files import writer_lock
 from ..language.models import HealthError, HealthRecord, QueryResult, now, instant
@@ -78,8 +77,8 @@ class ChannelSyncService:
     def guard(self, conn):
         with writer_lock(self.engine.paths):
             with self.engine.repository.connect() as db:
-                row = db.execute('SELECT account_id,status FROM connections WHERE connection_id=?', (conn.connection_id,)).fetchone()
-                if not row or row['account_id'] != conn.account_id or row['status'] != 'active':
+                row = db.execute('SELECT account_id,source,status FROM connections WHERE connection_id=?', (conn.connection_id,)).fetchone()
+                if not row or tuple(row) != (conn.account_id, conn.source, 'active'):
                     raise HealthError('CONNECTION_UNAVAILABLE', 'Connection is no longer active')
             yield
 
@@ -148,113 +147,77 @@ class ChannelSyncService:
             plans.append({'name': item, 'selection': registry[item].get('window'), 'start': None if registry[item].get('window') == 'snapshot' else begin, 'end': None if registry[item].get('window') == 'snapshot' else stop, 'kind': 'snapshot' if registry[item].get('window') == 'snapshot' else kind, 'timezone': timezone})
         return plans
 
-    def _refresh_group(self, db, owner, group):
-        from ..language.health.entities import decode_payload
-        rows = db.execute('SELECT candidate_json FROM channel_projections WHERE account_id=? AND group_key=?', (owner, group)).fetchall()
-        old = db.execute('SELECT * FROM unified_records WHERE account_id=? AND group_key=?', (owner, group)).fetchone()
-        if not rows:
-            if old and old['active']:
-                db.execute('UPDATE unified_records SET active=0,revision=revision+1 WHERE entity_id=?', (old['entity_id'],))
-                return True
-            return False
-        candidates = [json.loads(row[0]) for row in rows]
-        for candidate in candidates:
-            candidate['payload'] = decode_payload(candidate['entity_type'], candidate['payload'])
-        policy_row = db.execute('SELECT policy_json FROM policies WHERE account_id=?', (owner,)).fetchone()
-        from ..language.policies import IntegrationPolicy
-        params = json.loads(policy_row[0]) if policy_row else {}
-        params['sources'] = tuple(params.get('sources', ()))
-        policy = IntegrationPolicy(**params)
-        selected = self.engine.merges['unified'].select_group(candidates, policy)
-        lineage = {'selected': selected['lineage'], 'fields': selected['lineage'].get('fields', {}),
-                   'candidates': [c['lineage'] for c in candidates], 'merge_version': self.engine.merges['unified'].version,
-                   'policy_id': policy.policy_id, 'policy_version': policy.version,
-                   'decision_reason': 'compatible_source_selection', 'field_states': selected['field_states']}
-        values = (selected['entity_type'], selected.get('start'), selected.get('end'), selected.get('reporting_date'),
-                  encode(selected['payload']), encode(selected['field_states']), encode(lineage))
-        if old:
-            previous = tuple(old[key] for key in ('entity_type', 'start', 'end', 'reporting_date', 'payload_json', 'field_states_json', 'lineage_json'))
-            if values == previous and old['active']:
-                return False
-            db.execute('UPDATE unified_records SET entity_type=?,start=?,end=?,reporting_date=?,payload_json=?,field_states_json=?,lineage_json=?,active=1,revision=revision+1 WHERE entity_id=?', (*values, old['entity_id']))
-        else:
-            db.execute('INSERT INTO unified_records VALUES(?,?,?,?,1,1,?,?,?,?,?,?)', (str(uuid.uuid4()), owner, group, *values))
-        return True
+    def _integrate(self, conn, revision, store):
+        applied = integrate(self.engine, conn, revision, lambda: self.guard(conn))
+        # A core receipt is durable before this independent channel write.
+        with self.guard(conn):
+            store.acknowledge(conn, revision.revision_id)
+        return int(applied)
 
-    def _apply(self, conn, revision, projections, mapper_version):
-        if (revision.account_id, revision.connection_id) != (conn.account_id, conn.connection_id):
-            raise HealthError('CANDIDATE_SCOPE', 'Channel revision belongs to a different owner or connection')
-        with self.engine.repository.connect() as db:
-            receipt = (conn.account_id, conn.connection_id, revision.revision_id, mapper_version)
-            if db.execute('SELECT 1 FROM channel_projection_receipts WHERE account_id=? AND connection_id=? AND revision_id=? AND mapper_version=?', receipt).fetchone():
-                return False
-            scope = (conn.account_id, conn.connection_id, revision.resource, revision.upstream_id)
-            head = db.execute('SELECT acquisition_sequence FROM channel_projected_heads WHERE account_id=? AND connection_id=? AND resource=? AND upstream_id=?', scope).fetchone()
-            disposition = 'superseded' if head and head[0] > revision.acquisition_sequence else 'integrated'
-            changed = False
-            if disposition == 'integrated':
-                groups = {row[0] for row in db.execute('SELECT group_key FROM channel_projections WHERE account_id=? AND connection_id=? AND resource=? AND upstream_id=?', scope)}
-                db.execute('DELETE FROM channel_projections WHERE account_id=? AND connection_id=? AND resource=? AND upstream_id=?', scope)
-                keys = set()
-                for projection in projections:
-                    if projection.key in keys:
-                        raise HealthError('INVALID_MAPPING', 'Repeated mapped child identity')
-                    keys.add(projection.key)
-                    candidate = asdict(projection)
-                    source_times = {'source_event_start': candidate.get('start'), 'source_event_end': candidate.get('end')}
-                    for time_field in ('start', 'end'):
-                        if candidate.get(time_field) is not None:
-                            candidate[time_field] = parse_boundary(candidate[time_field], 'time')
-                    candidate.update(account_id=conn.account_id, source=conn.source, connection_id=conn.connection_id,
-                                     upstream_id=revision.upstream_id, acquisition_sequence=revision.acquisition_sequence, revision=revision.revision)
-                    evidence = {'source': conn.source, 'connection_id': conn.connection_id, 'resource': revision.resource,
-                                'upstream_id': revision.upstream_id, 'channel_revision_id': revision.revision_id,
-                                'archive_id': revision.archive_id, 'payload_hash': revision.payload_hash, 'mapper_version': mapper_version}
-                    candidate['lineage'] = {**candidate['lineage'], **evidence, **source_times}
-                    typed = {**candidate, 'payload': projection.payload}
-                    group = sha256(encode(self.engine.merges['unified'].compatible_group_key(typed)).encode()).hexdigest()
-                    groups.add(group)
-                    db.execute('INSERT INTO channel_projections VALUES(?,?,?,?,?,?,?)', (*scope, projection.key, group, encode(candidate)))
-                for group in sorted(groups):
-                    changed = self._refresh_group(db, conn.account_id, group) or changed
-                db.execute('INSERT OR REPLACE INTO channel_projected_heads VALUES(?,?,?,?,?,?)', (*scope, revision.acquisition_sequence, revision.revision_id))
-                if changed:
-                    db.execute('UPDATE accounts SET data_revision=data_revision+1 WHERE account_id=?', (conn.account_id,))
-            db.execute('INSERT INTO channel_projection_receipts VALUES(?,?,?,?,?)', (*receipt, disposition))
-        return True
+    def _attempt(self, conn, revision, store, errors):
+        try:
+            return self._integrate(conn, revision, store)
+        except Exception as exc:
+            error = exc if isinstance(exc, HealthError) else HealthError(
+                'INTEGRATION_FAILED', 'Unified integration failed; channel data retained', retryable=True)
+            add_error(errors, {**error.to_dict(), 'resource': revision.resource,
+                               'connection_id': conn.connection_id, 'stage': 'integration'})
+            return 0
 
     def drain(self, conn):
-        link = self.engine.links[conn.source]
-        store = link.channel_store()
+        store = self.engine.links[conn.source].channel_store()
         after, applied, errors = self._after.get(conn.connection_id, 0), 0, []
-        while True:
-            pending = store.pending(conn, after=after, limit=1)
-            if not pending:
-                break
-            for revision in pending:
-                after = max(after, revision.revision_id)
-                self._after[conn.connection_id] = after
-                try:
-                    with self.engine.repository.connect() as db:
-                        known = db.execute('SELECT 1 FROM channel_projection_receipts WHERE account_id=? AND connection_id=? AND revision_id=? AND mapper_version=?', (conn.account_id, conn.connection_id, revision.revision_id, getattr(link, 'mapper_version', '1'))).fetchone()
-                    with self.engine.repository.connect() as db:
-                        newer = db.execute('SELECT 1 FROM channel_projected_heads WHERE account_id=? AND connection_id=? AND resource=? AND upstream_id=? AND acquisition_sequence>?', (conn.account_id, conn.connection_id, revision.resource, revision.upstream_id, revision.acquisition_sequence)).fetchone()
-                    if newer and not known:
-                        with self.guard(conn):
-                            self._apply(conn, revision, (), getattr(link, 'mapper_version', '1'))
-                        known = True
-                    if known:
-                        with self.guard(conn):
-                            store.acknowledge(conn, revision.revision_id)
-                        continue
-                    projections = link.map_revision(revision)
-                    with self.guard(conn):
-                        applied += int(self._apply(conn, revision, projections, getattr(link, 'mapper_version', '1')))
-                        store.acknowledge(conn, revision.revision_id)
-                except Exception as exc:
-                    error = exc if isinstance(exc, HealthError) else HealthError('INTEGRATION_FAILED', 'Unified integration failed; channel data retained', retryable=True)
-                    add_error(errors, {**error.to_dict(), 'resource': revision.resource, 'connection_id': conn.connection_id, 'stage': 'integration'})
+        while pending := store.pending(conn, after=after, limit=1):
+            revision = pending[0]
+            after = self._after[conn.connection_id] = revision.revision_id
+            applied += self._attempt(conn, revision, store, errors)
         return applied, errors
+
+    def related(self, context, account_id='self', **filters):
+        with self.engine.repository.connect() as db:
+            db.execute('BEGIN')
+            owner = self.engine.owner(db, context, account_id)
+            return related(db, owner, **filters)
+
+    def reintegrate(self, context, *, account_id='self', connection_id=None, source=None, items=None):
+        connections = channel_connections(self.engine, context, account_id, connection_id, source)
+        connections = [c for c in connections if c.source in self.engine.integrators and c.status == 'active']
+        if not connections:
+            raise HealthError('CONNECTION_REQUIRED', 'Select an active channel connection')
+        if items is not None and (not isinstance(items, (list, tuple)) or not items or
+                any(not isinstance(item, str) or any(item not in resources(self.engine.links[c.source])
+                                                     for c in connections) for item in items)):
+            raise HealthError('INVALID_ITEMS', 'Choose a nonempty list of supported source resources')
+        owner = connections[0].account_id
+        operation_id = str(uuid.uuid4())
+        with writer_lock(self.engine.paths), self.engine.repository.connect() as db:
+            db.execute('INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?,?)',
+                       (operation_id, context.actor_account_id, owner,
+                        connections[0].connection_id if len(connections) == 1 else None,
+                        'channel_reintegrate', None, None, 'running', None, now()))
+        errors, applied, examined = [], 0, 0
+        for conn in connections:
+            try:
+                with self.lease(conn):
+                    store = self.engine.links[conn.source].channel_store()
+                    after = 0
+                    while revisions := store.current(conn, after=after, limit=1, items=items):
+                        for revision in revisions:
+                            after = revision.revision_id
+                            examined += 1
+                            applied += self._attempt(conn, revision, store, errors)
+            except Exception as exc:
+                error = exc if isinstance(exc, HealthError) else HealthError(
+                    'REINTEGRATION_FAILED', 'Could not read current channel records', retryable=True)
+                add_error(errors, {**error.to_dict(), 'connection_id': conn.connection_id})
+        status = ('partial' if applied or examined > sum(e.get('count', 1) for e in errors)
+                  else 'failed') if errors else 'succeeded'
+        with writer_lock(self.engine.paths), self.engine.repository.connect() as db:
+            db.execute('UPDATE jobs SET status=?,error_code=? WHERE operation_id=?',
+                       (status, errors[0]['code'] if errors else None, operation_id))
+            db.execute('UPDATE accounts SET coverage_revision=coverage_revision+1 WHERE account_id=?', (owner,))
+        return {'operation_id': operation_id, 'account_id': owner, 'actor_account_id': context.actor_account_id,
+                'status': status, 'examined': examined, 'applied': applied, 'errors': errors}
 
     def run(self, context, *, account_id='self', connection_id=None, source=None, start=None, end=None, mode='range', items=None, overlap_days=7, timezone='UTC', progress=None):
         progress = ProgressSink.wrap(progress)
@@ -331,7 +294,7 @@ class ChannelSyncService:
             try:
                 with self.lease(conn):
                     with self.guard(conn), self.engine.repository.connect() as db:
-                        db.execute("UPDATE jobs SET status='failed',error_code='INTERRUPTED' WHERE kind='channel_sync' AND connection_id=? AND status='running'", (conn.connection_id,))
+                        db.execute("UPDATE jobs SET status='failed',error_code='INTERRUPTED' WHERE kind IN ('channel_sync','channel_reintegrate') AND connection_id=? AND status='running'", (conn.connection_id,))
                     for batch in self.engine.archive.scan(conn):
                         try:
                             if isinstance(batch, HealthError):
@@ -351,30 +314,12 @@ class ChannelSyncService:
         return {'account_id': owner, 'actor_account_id': context.actor_account_id, 'status': status, 'applied': applied, 'errors': errors}
 
     def purge_rows(self, db, conn):
-        db.execute('DROP TABLE IF EXISTS temp.purged_projection_groups')
-        db.execute('CREATE TEMP TABLE purged_projection_groups AS SELECT DISTINCT group_key FROM channel_projections WHERE account_id=? AND connection_id=?', (conn.account_id, conn.connection_id))
-        for table in ('channel_projections', 'channel_projected_heads', 'channel_projection_receipts'):
-            db.execute('DELETE FROM ' + table + ' WHERE account_id=? AND connection_id=?', (conn.account_id, conn.connection_id))
-        changed = False
-        for row in db.execute('SELECT group_key FROM purged_projection_groups'):
-            changed = self._refresh_group(db, conn.account_id, row[0]) or changed
-        db.execute('DROP TABLE purged_projection_groups')
-        if changed:
+        before = db.total_changes
+        for table in ('channel_records', 'channel_integration_receipts'):
+            db.execute(f'DELETE FROM {table} WHERE account_id=? AND connection_id=?',
+                       (conn.account_id, conn.connection_id))
+        if db.total_changes > before:
             db.execute('UPDATE accounts SET data_revision=data_revision+1 WHERE account_id=?', (conn.account_id,))
-        db.execute('DELETE FROM unified_records WHERE account_id=? AND active=0', (conn.account_id,))
-
-    def rebuild(self, db, owner):
-        after = ''
-        changed = False
-        while True:
-            groups = [row[0] for row in db.execute('SELECT DISTINCT group_key FROM channel_projections WHERE account_id=? AND group_key>? ORDER BY group_key LIMIT 100', (owner, after))]
-            if not groups:
-                break
-            for group in groups:
-                changed = self._refresh_group(db, owner, group) or changed
-            after = groups[-1]
-        if changed:
-            db.execute('UPDATE accounts SET data_revision=data_revision+1 WHERE account_id=?', (owner,))
 
     def query(self, context, account_id, entity, start=None, end=None, limit=1000, cursor=None, *, devices=False):
         from ..language.health.entities import ENTITY_TYPES, decode_payload

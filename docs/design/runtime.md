@@ -1,6 +1,6 @@
 # 运行能力与公共操作
 
-应用版本 `health-weave 0.1.6`，组件契约 `1`。本文记录当前源码能力；目标设计见[架构](architecture.md)与[健康模型](health-model.md)。Oura Link 组件版本 `4`、渠道 schema `oura-1.43`、mapper `1`；核心 SQLite schema `1` 以新增独立投影表保存新模型，不迁移旧合成 Observation 为真实健康数据。
+应用版本 `health-weave 0.1.6`，组件契约 `1`。本文记录当前源码能力；目标设计见[架构](architecture.md)与[健康模型](health-model.md)。Oura Link 组件版本 `4`、渠道 schema `oura-1.43`、Oura 整合器版本 `1`。核心 SQLite schema `2` 以来源头和关联索引支持单源映射。
 
 ## 两条可运行链路
 
@@ -13,16 +13,15 @@ flowchart TD
     E --> L[Oura Link: 串行请求一页]
     L --> A[加密原始字节归档]
     A --> S[Oura 渠道模型 / 不可变修订 / 待映射记录]
-    S --> MAP[读取已提交修订并映射]
-    MAP --> M[EntityMerge]
-    M --> U[统一实体 / 字段血缘 / 整合回执]
+    S --> MAP[Oura 整合器 / 按资源分发规则]
+    MAP --> U[覆盖统一记录 / 关联 / 整合回执]
     U --> ACK[确认渠道待映射记录]
     TC --> Q[统一健康或设备查询]
 ```
 
 合成 `DemoLink` 仍提供旧的范围采集 → ObservationMerge → 固定快照分析 → HTML 报告链路，用于安装与存储烟雾验证。其静息心率为 60、70、80 bpm，均值 70 bpm。此独立演示不约束 Oura 新模型；新 Oura 心率不会自动被当作静息心率。
 
-入口在 `core/toolchain/operations.py`；Engine 在 `engine/service.py`、`sync.py`、`channel_sync.py`。Link 独占授权、HTTP、原始归档、渠道模型和映射；Merge 不访问渠道数据库或凭据。应用不直接访问任一健康数据库。
+入口在 `core/toolchain/operations.py`；Engine 在 `engine/service.py`、`sync.py`、`channel_sync.py`。Link 管理授权、HTTP、原始归档及渠道模型。Oura 整合器按资源分发已提交修订，Engine 统一管理双向关联和原子覆盖。应用不直接访问任一健康数据库。
 
 ## Oura 绑定和命令行同步
 
@@ -70,7 +69,7 @@ CLI 同步的日期结束值包含当日；公共 Python 同步与查询日期�
 
 SDNN、RMSSD 与方法未确认的 Oura HRV 不互相填补；绝对皮温与体温偏差分开；Oura readiness 与 WHOOP recovery 等评分保留平台语义。缺失、null、0、pending、unscorable、invalid 等状态分开。完整[资源与字段映射清单](../oura-api/mapping.md)说明已映射、渠道保留及非健康字段。未知编码和超出受支持映射工作预算的数据仍保留渠道原文并报告映射失败，不静默截断。
 
-同一来源事件由稳定对象/语义子键标识，修正起止时间或补评分不会产生新事件 ID。当前采用保守身份分组与一致性组选源；只对已验证的共同原始身份提供跨渠道去重规则。无可靠身份的相似事件不做模糊自动匹配，不跨来源累计重复步数、能量或睡眠时长。
+一条渠道记录可产生多条统一记录。每条统一记录只关联一条渠道记录。更新时框架按稳定渠道记录 ID 和子键覆盖内容并复用统一 ID，同时撤回不再输出的子记录。不同来源记录各自保留自己的统一输出。
 
 ## 公共 Python 操作
 
@@ -91,7 +90,9 @@ devices = ops.devices.query(account_id='OWNER_ACCOUNT_ID')
 
 `health.query` 返回类型化统一记录，包含 UTC 事件时间、报告日期、字段状态和血缘；`devices.query` 独立返回设备实体，`health.query(entity='all')` 不混入设备电量。查询分页最多 1000 条且聚合载荷预算 4 MiB，超出时提供下一页，单条超出预算则明确失败；数据修订改变后拒绝旧游标。选择生理标量用 `entity='observation'`；新标量使用 `metric`、`method`、`aggregation`、`context` 明确测量语义。
 
-`integration.rebuild` 对已整合的类型化来源投影重选策略，保留实体 ID；不是渠道 schema/mapper 的自动升级迁移工具。`sources()` 返回资源窗口、scopes、API/渠道/mapper 版本。通用 JSON 入口使用固定操作白名单，不暴露凭据。`ok` 只表示调用是否返回；任务还要检查 `status`、各资源采集/整合状态与安全错误码。部分或失败任务的 CLI 返回非零退出码。
+`integration.related` 按 `channel_record_id` 或 `entity_id` 查询关联，支持 `limit`、`cursor`、`include_inactive`。结果包含来源记录、当前修订、整合器和规则版本及子记录 ID。应用通过现有统一查询读取记录内容。
+
+`integration.reintegrate` 按账户、连接及资源离线处理当前渠道版本。升级整合器版本后调用该操作可覆盖已有结果。同一个修订和版本的回执使重跑可继续。独立的合成 Observation 流程仍使用 `integration.rebuild`。两项新增操作同时可通过 JSON 分发使用。`sources()` 返回渠道整合器版本。同步任务以 `status` 和分阶段结果表示是否成功，CLI 对部分成功或失败返回非零退出码。
 
 ## 串行分页、预算与进度
 
@@ -110,9 +111,9 @@ devices = ops.devices.query(account_id='OWNER_ACCOUNT_ID')
 
 运行根目录默认 `~/.health-weave/record/`；源码和分发包不含运行状态。Oura `providers/oura/auth.sqlite3` 加密保存授权，`providers/oura/health.sqlite3` 加密保存渠道载荷、源标识与回执上下文；最小账户/资源/时间索引及计数为明文。原始页位于 `archive/oura/<connection>/*.enc`。核心统一库与报告不加密，依赖本地权限/磁盘保护。合成演示文件密钥只允许内置 demo 来源。
 
-归档先落盘，再以渠道事务提交不可变修订、页回执和待映射记录。Engine 从已提交修订映射，以核心事务提交来源投影、统一实体、血缘和幂等回执，然后确认渠道待处理记录。不声称两个 SQLite 数据库共享原子事务。
+归档先落盘，再以渠道事务提交不可变修订、页回执和待映射记录。Engine 调用渠道整合器，以核心事务提交来源关联、统一实体、血缘和幂等回执，然后确认渠道待处理记录。不声称两个 SQLite 数据库共享原子事务。
 
-`recover` 无需有效平台令牌即可补登记孤立归档、重建已完成分页链覆盖、重做待映射记录并确认已提交回执。核心已提交而渠道未确认时直接确认，不重复调用 mapper。已有更新投影可安全淘汰旧失败修订。旧采集顺序不能覆盖新渠道/整合头；这不意味着能识别平台在后次请求返回的陈旧内容。普通空响应不推断删除。
+`recover` 无需有效平台令牌即可补登记孤立归档、重建已完成分页链覆盖、重做待映射记录并确认已提交回执。核心已提交而渠道未确认时直接确认，复用回执。已有更新投影可安全淘汰旧失败修订。旧采集顺序不能覆盖新渠道/整合头；这不意味着能识别平台在后次请求返回的陈旧内容。普通空响应不推断删除。
 
 采集进程使用非阻塞连接级租约；文件写锁仅保护短事务/发布与状态校验，不跨 HTTP/backoff。清理连接先阻止继续采集或应用待映射数据，再删除统一贡献、渠道数据、待处理队列、覆盖、归档与登记产物；保留其他 Owner。健康清理不等于撤销平台授权或保证 SQLite/备份的全部物理擦除。当前不支持整体账户删除、范围删除、秘密轮换或远端撤销。
 
@@ -122,8 +123,10 @@ devices = ops.devices.query(account_id='OWNER_ACCOUNT_ID')
 
 开发验证使用 `.venv/bin/python -m unittest discover -s tests`、`pip check`、安装后 CLI 及忽略目录中的合成 demo。还需用户单独授权后进行真实 Oura 权限、分页、刷新与 keyring 联调；测试不能替代这些平台验证。
 
-当前没有 WHOOP/Apple 连接器、webhook、定时任务、模糊事件匹配、手工合并、自动 mapper 升级迁移、全平台临床/路线/ECG模型或所有新实体的分析报告。本轮仅完成脚本与公共操作，消费 SKILL 文件与打包产物不更新，留待下一轮。
+当前没有 WHOOP/Apple 连接器、webhook、定时任务、模糊事件匹配、手工合并、自动整合器升级迁移、全平台临床/路线/ECG模型或所有新实体的分析报告。本轮仅完成脚本与公共操作，消费 SKILL 文件与打包产物不更新，留待下一轮。
 
 授权状态中的 `requested_scopes` 对新会话记录为空字符串，表示未发送 scope 参数；`scope_request_mode=user_choice` 区分该模式与旧的显式范围。`granted_scopes` 独立记录实际授予值，缺失不推断为全部授权。公开 Cloud OAuth 文档说明未限定 scope 时可提供全部可用权限，但 modern 页面实际展示及客户端允许范围仍需另行用户授权联调；如平台拒绝未限定请求，保持安全错误，不回退为硬编码 scope。
 
-本地测试清理工具 `tests/reset_runtime.py` 提供 `--oura-data`（Oura 渠道库、原始归档及同步任务）与 `--unified-data`（全部账户/来源的统一数据、投影、回执及任务），保留账户及授权。Oura 数据有统一引用时须组合两者；清理授权有渠道依赖时再组合 `--oura-auth`。单独清理统一层会先重置 Oura acknowledged，再清核心库，保留原始数据供离线 recover；报告需另选 `--outputs`。工具默认只预览，显式 `--apply` 执行，拒绝活动写锁/同步租约及不安全数据库路径，跨文件操作不声称整体原子性。参数详见[测试维护说明](../../tests/README.md)。
+本地测试清理工具 `tests/reset_runtime.py` 提供 `--oura-data`（Oura 渠道库、原始归档及同步任务）与 `--unified-data`（全部账户/来源的统一数据、关联、回执及任务），保留账户及授权。Oura 数据有统一引用时须组合两者；清理授权有渠道依赖时再组合 `--oura-auth`。单独清理统一层会先重置 Oura acknowledged，再清核心库，保留原始数据供离线 recover；报告需另选 `--outputs`。工具默认只预览，显式 `--apply` 执行，拒绝活动写锁/同步租约及不安全数据库路径，跨文件操作不声称整体原子性。参数详见[测试维护说明](../../tests/README.md)。
+
+旧版核心库的健康数据清理须同时选择 `--unified-data --oura-data`。脚本移除旧健康表并初始化 schema 2，保留账户、连接和授权。

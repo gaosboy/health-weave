@@ -8,11 +8,11 @@
 
 “统一”指业务字段、语义、验证和查询契约统一，不要求睡眠、运动、采样、评估都塞进一条大记录，也不要求把含义不同的两个评分改成一个数字。
 
-Language 通过运行时导入的 Python 模型、接口和验证函数定义健康实体与基础类型；Adapter-link 将各平台记录映射为这些类型的候选，Engine 编排 Adapter-merge 整合并保存同样的实体类型。上层只查询统一活数据，不出现 `OuraSleep`、`WhoopSleep` 两种上层业务实体，也不解析平台原始 JSON。
+Language 通过运行时导入的 Python 模型、接口和验证函数定义健康实体与基础类型；各渠道整合器将单条渠道记录转换为这些类型，Engine 保存统一记录和来源关联。上层只查询统一活数据，不出现 `OuraSleep`、`WhoopSleep` 两种上层业务实体，也不解析平台原始 JSON。
 
 系统持久化两类业务模型：每个 Link 私有的完整渠道模型，以及 Language 定义、供应用读取的统一模型。渠道模型保存原始字段名、数值、单位、嵌套结构、对象关系、未知枚举和私有扩展，不以当前 mapper 能力裁剪字段。原始加密归档另作为准确字节及获取上下文的证据，不能替代渠道模型；授权 schema 仍是 Link 私有控制状态。
 
-强制顺序为归档 → 渠道事务（修订、页回执及 outbox）→ 读取已提交渠道修订映射 → Merge → 统一事务 → outbox 确认。采集成功与统一整合成功分别持久化。新模型不以旧两指标 Observation、旧渠道接口或旧健康库兼容为约束；保留 Accounts、调用者选择、授权绑定和凭据，旧健康状态不能被自动删除。
+强制顺序为归档 → 渠道事务（修订、页回执及 outbox）→ 渠道整合器读取已提交修订 → 统一记录、关联及回执事务 → outbox 确认。采集成功与统一整合成功分别持久化。新模型不以旧两指标 Observation、旧渠道接口或旧健康库兼容为约束；保留 Accounts、调用者选择、授权绑定和凭据，旧健康状态不能被自动删除。
 
 ## 多账户归属
 
@@ -77,7 +77,7 @@ HealthRecord<T>
 
 ## 4. 统一字段、特有字段与个性化扩展
 
-### 4.1 共性字段按语义合并
+### 4.1 共性字段按语义统一
 
 统一需要同时满足：同一现象、相同量纲、可转换单位、可比的测量方法、相同或明确兼容的时间范围。名称相似不构成合并依据。
 
@@ -153,114 +153,50 @@ PhysiologicalCycle
 
 来源依据：Oura 的字段与单位参照仓库 `docs/oura-api/openapi.json` 和[官方 v2](https://cloud.ouraring.com/v2/docs)。WHOOP 参照 [Sleep](https://developer.whoop.com/docs/developing/user-data/sleep/)、[Recovery](https://developer.whoop.com/docs/developing/user-data/recovery/)、[Workout](https://developer.whoop.com/docs/developing/user-data/workout/)、[Cycle](https://developer.whoop.com/docs/developing/user-data/cycle/)。这些差异说明为何不能做纯字段改名映射。
 
-Apple Health 的未来接入保留 HealthKit source revision、device、原生产生应用、外部/sync ID、category 和 correlation。HRV SDNN 与 WHOOP RMSSD、Oura 未确认方法分别标识；在床区间可以覆盖睡眠阶段，不能相加为总睡眠。WHOOP 未结束 cycle 允许缺 end，cycle 能量/步数不能标成自然日汇总；Oura 温度偏差允许负值，与绝对皮温分属不同指标。Apple 导入的 Oura/WHOOP 副本仅在可靠原始身份已验证时关联，不能当成独立证据重复累计；未知来源保持独立。
+Apple Health 的未来接入保留 HealthKit source revision、device、原生产生应用、外部/sync ID、category 和 correlation。HRV SDNN 与 WHOOP RMSSD、Oura 未确认方法分别标识；在床区间可以覆盖睡眠阶段，不能相加为总睡眠。WHOOP 未结束 cycle 允许缺 end，cycle 能量/步数不能标成自然日汇总；Oura 温度偏差允许负值，与绝对皮温分属不同指标。Apple 导入的 Oura/WHOOP 副本保留为独立统一记录。可靠的原始身份可支持分析阶段识别重复证据。
 
 时间范围 API 统一为区间语义 `[start, end)`；日期命令行中的结束日期可按用户习惯包含当日，由 applications/cli 转换为 Language 定义的明确 `DateRange` 后交给 ToolChain。按某个时区生成自然日视图时必须传入/固定该策略；不能把 WHOOP cycle strain 相加当成日 strain。
 
 ## 6. 统一活数据的整合过程
 
-Engine 负责选择和编排 Adapter-link 与 Adapter-merge、准备候选快照、控制并发和提交事务；下述事件匹配、选源和冲突规则由独立的 Adapter-merge 实现。各合并适配器使用 Language 统一模型，不访问平台凭据或直接写活数据库。
+### 6.1 渠道记录、修订与统一记录身份
 
-### 6.1 来源身份与对象身份
+每个 Link 保存完整渠道对象、当前头和不可变修订。整合器通过标准入口接收一条已提交的 `ChannelRevision`，再按资源和记录特征调用领域规则。返回的每条统一输出包含稳定子键、强类型数据、字段状态与转换血缘。每个统一记录只有一条来源渠道记录，同一个渠道记录可以生成多条统一记录。
 
-来源对象键为 `(source, account_id, connection_id, resource, upstream_id)`。上游 ID 作为不透明字符串处理，不能假设所有平台都使用 UUID 或都使用整数。一个响应可映射出多个实体/序列，派生子键必须包含稳定的路径和语义。
+`channel_record_id` 是逻辑来源记录的不透明标识。它在所属账户、连接、资源和上游自然身份确定后保持稳定。`revision_id` 标识一次已提交内容修订。`entity_id` 由框架分配，通过渠道记录和子键的关联保持稳定。可纠正的时间或数值不能用作子键。上游没有稳定 ID 时，渠道必须为该资源明确定义自然身份，如时间戳与来源共同标识的点采样。
 
-`entity_id` 是系统分配的事件/实体标识，与优先来源无关。选择 Oura 或 WHOOP 不能让同一次训练的统一 ID 反复变化。
+### 6.2 覆盖、撤回和幂等
 
-独立渠道库保存完整平台健康字段、不可变修订和当前头。Language 的 `ChannelRevision` 暴露 Owner、连接、资源、上游键、递增 `revision_id`、对象 `revision`、完整 payload、归档 ID、payload 哈希和获取序号，供 Link 映射已提交版本。按资源 schema 递归验证结构，未知附加字段在私有扩展区保留。
+- 框架按稳定子键覆盖同一来源记录的内容，新增新子键，撤回已消失的旧子键。撤回的子键再次出现时复用原实体 ID。
+- 不同渠道记录各自保有统一记录，即使时间、数值或原生产生身份相同。渠道整合不混合字段，也不跨记录求和。
+- 完整输出、关联、来源头、字段血缘和回执在同一核心事务中提交。同修订同版本处理回执防止重复整合。迟到旧修订不会替换较新来源头。
+- 映射失败保留旧统一记录与已提交渠道数据。本地重试可继续处理；明确删除撤回该来源记录的全部旧输出。空分页只登记采集覆盖。
 
-同内容再次获取只登记证据，不新增语义修订或 outbox。获取序号在请求前持久分配，不是上游修订；迟到旧获取不能替换较新渠道头。Oura 无 ID 样本按时间戳及来源/设备上下文形成自然键，同一次获取同键不同内容报冲突。当前渠道没有自动保留期压缩；不能删除仍被待映射工作或历史血缘引用的版本。
+### 6.3 关联查询、血缘和重整合
 
-### 6.2 先匹配事件，再挑选字段
+框架提供按统一记录 ID 或渠道记录 ID 的双向关联查询，规则只可读取本次连接范围内的关联。每条统一输出保留来源修订、归档 ID、哈希、字段路径、单位转换及整合器和规则版本。`health.explain` 返回证据和字段状态；`integration.related` 返回关联及当前来源版本。
 
-- 同一来源内以稳定上游 ID 更新，不按日期覆盖整个类型。
-- 跨来源仅在同一 Owner、同一实体类型及可比语义下匹配。优先使用经过验证的原生产生身份/关联；缺少可靠身份时保持独立，日期或时间重叠不构成确定身份。
-- 每天多次训练、多段小睡、连续训练不得仅因同日或相近时间自动合并。多候选或不确定匹配保留独立实体，并标记 `possible_duplicate`。
-- 基于区间相似性的模糊匹配、用户覆写及显式合并/拆分留待后续设计和实现，不是当前默认行为。
-- 日期汇总只有在日期、时区归属与统计定义兼容时才进入同一分组。cycle 和日汇总始终是不同类型，不靠日期“去重”。
-
-### 6.3 选源与一致性
-
-默认不宣称任何设备更准确。没有用户优先级时：先满足可比语义、有效评分与数据完整性；相同质量时保留已有有效选择避免抖动；首次仍平局按稳定来源键确定，并在血缘中标记使用了回退顺序。
-
-用户策略可按账户、实体、指标和有效时间配置来源优先级与回退条件。覆盖优先级为“账户+指标 > 账户+实体 > 全局”；同一层重复配置或循环回退在加载时拒绝。
-
-策略参数用 Language 的 Python 类型表达，算法在 Merge 的 Python 实现中完成，例如：
-
-```python
-policy = IntegrationPolicy(
-    policy_id="personal",
-    version=1,
-    account_id=owner_account_id,  # 保存时固定实际 Owner，不持久依赖 self
-    priorities={
-        ("sleep_episode", "sleep_stage_bundle"): ("oura", "whoop"),
-        ("workout_session", "workout_measurement_bundle"): ("whoop", "oura"),
-    },
-    fallback_on_missing=True,
-    fallback_on_invalid=True,
-)
-```
-
-这是待实现类型的参数示例，不是默认设备准确度排序。普通设置可以保存同等的参数值，但不引入新的条件表达式或规则解释器。
-
-`integration_group` 是重要边界：睡眠总时长、阶段与区间等相互约束的字段作为一致性组选择，训练区间与距离/能量按测量定义成组；不拼出“Oura 总时长 + WHOOP 各阶段”的假记录。来源特有评分可同时保留，但各自关联原评估对象与来源。独立标量可以按指标选源，前提是方法、上下文与时间范围相容。
-
-同一事件的时长、距离、能量、步数不跨来源相加；非线性 strain 与设备专有评分不自动平均。若用户需要自定义综合指标，必须定义新的派生指标、算法版本和输入血缘。
-
-### 6.4 选取结果必须可解释
-
-```text
-FieldLineage
-  evidence[]:
-    source, connection_id, resource, upstream_id
-    channel_revision_id, channel_revision, acquisition_sequence
-    archive_id, payload_hash, source_revision?
-    json_pointer / byte_reference
-  mapper_version
-  merge_adapter_id, merge_adapter_version
-  transformation_id?               # 例如 milliseconds_to_seconds / sum_sleep_stages
-  policy_id, policy_version
-  decision_reason                  # primary / fallback / manual / unresolved 等
-  integration_group
-  archive_availability              # available / expired / purged
-```
-
-`explain(entity_id, field)` 返回选中证据、规则及未选候选的安全摘要；需要查看健康值或原始载荷时走显式诊断访问。修正映射与策略后，重整合产生新活数据 revision，保留可追溯修订记录。
-
-### 6.5 规则变化、源删除与重放
-
-1. 用不可变渠道版本、已提交投影来源头和对象关联索引确定影响范围；必要时用原始归档重建渠道状态。
-2. 对每一来源构建最新有效状态，排除明确 tombstone 和过期权限策略不允许的输入。
-3. 重新生成规范化候选，重新执行匹配和选源，原子更新活数据、字段血缘与修订。
-4. 规则变更先生成 dry-run 差异，再按明确任务应用；旧策略仍可复算，不原地改写历史计算依据。
-5. 主来源删除时按策略回退到其他有效来源；没有有效候选则统一实体标记删除或相应字段变为空并标明原因。
-6. 新来源覆盖、源数据修订及归档 replay 使用相同管线；未来用户合并/拆分也需保持此约束。不得因重放把旧获取覆盖到较新的来源状态。完整对象修订不再生成某个子投影时，原子撤回旧子投影；这不等于推断上游对象已删除。
+规则升级通过 `integration.reintegrate` 从渠道库分批读取当前版本，重新生成完整输出。处理沿用覆盖规则，故同一子键的统一 ID 稳定。跨记录的统计和选取属于消费分析。
 
 ## 7. 逻辑存储与上层读取
 
 Oura 的私有健康库位于 `data/providers/oura/health.sqlite3`，与 `auth.sqlite3` 分离。它保存渠道当前头、加密不可变修订、页回执、页序、冲突记录、切片覆盖及映射待办；授权不存放在健康表中。完整平台 payload、上游标识及游标上下文加密，最小 Owner/连接/资源索引、哈希、序号和范围可为明文。
 
-统一核心库保存类型化投影、投影来源头、整合回执及统一实体；下列更完整的逻辑组织仍为设计参考，不表示每张表和人工操作已实现：
-
-- `accounts`、`record_groups`、`source_record_links`：账户、稳定实体分组和归档定位。
-- 各实体活数据表，如 `sleep_episodes`、`workout_sessions`、`observations`；扩展字段可用受 Python 模型验证的 JSON 列，常用字段按查询需要建立列和索引。
-- `field_lineage`、`entity_revisions`、`integration_policies`、`manual_overrides`：血缘、版本化规则和人工修正。
-- `signal_series`、`signal_samples`：大体量序列独立存储，避免将高频数据复制进日汇总。
-- `ingestion_receipts`、`data_revisions`：幂等回执与账户的数据/覆盖修订。
+统一核心库以 `channel_records` 保存已整合的来源头，以 `unified_records` 保存带关联索引的统一输出，以 `channel_integration_receipts` 保存版本处理回执。统一输出的所属账户、渠道记录 ID 和子键构成唯一键。归档原文留在原始归档和私有渠道库。
 
 每个资源按窗口类型和时区独立维护连续 `collected_through` 与 `integrated_through`。完整终页及页链验证后才确认采集切片；全部对应 outbox 修订已整合才推进整合覆盖。空成功区间可计为已检查，但空响应不证明平台完整性或删除。离线恢复扫描证据、补提交渠道页、重建终页切片并重试 outbox，核心回执防止重复应用；快照不声称历史覆盖。
 
-上层接口固定以 `HealthRecord<T>` 和查询结果契约为准，具体 SQL 表不是公开 API。`source_record_links` 只保存标识、状态及归档引用；归档原文不能顺手放回 `payload_json` 再让报告解析。
+上层接口固定以 `HealthRecord<T>` 和查询结果契约为准，具体 SQL 表不是公开 API。公共关联查询只返回标识、状态及归档引用；归档原文不能顺手放回 `payload_json` 再让报告解析。
 
 分析、报告及缓存由 applications 管理，默认产物位于运行根目录的 `output/<account_id>/`，不位于源码或 `data/` 中。产物元信息和缓存键包含 Owner、时间/时区、实体范围、模型/策略、输入数据与覆盖修订及模板/算法版本；应用通过 ToolChain 核对修订后决定复用或重算。Engine 不运行分析器，也不维护分析插件或通用派生依赖图。
 
 ## 8. 验收不变量
 
 1. 新增数据源不要求报告写 `if source == ...`；只有适配器和模型定义中允许出现来源差异。
-2. 任意活数据字段能定位到归档版本或明确标为用户输入/系统派生，且能解释方法与选源规则。
+2. 任意活数据字段能定位到归档版本或明确标为用户输入/系统派生，且能解释来源、转换及整合规则。
 3. 原始字段缺失、显式 null、0、待评分和无权限在映射与整合后仍可区分。
 4. 同一批次重放不会重复生成事件或累计能量；来源修订后使用相同统一实体 ID 产生新 revision。
-5. 关闭优先来源后可从其他来源重新生成活数据，且不从被删除源“复活”数值。
+5. 清理连接时仅移除该连接的统一记录和关联，其他连接保持各自的统一记录。
 6. 每个用户账户既是自己的数据 Owner，也能作为发起账户调用系统；家庭共享允许显式查询其他账户，但结果仅属于目标 Owner，`self` 始终是当前发起账户。不同 Owner 的数据即使日期和数值相同也绝不合并。
-7. 已提交渠道版本足够完整且 schema/mapper/策略兼容时，无需网络即可恢复统一投影；渠道也需重建时依赖匹配归档。缺证据或密钥准确报告限制，不能重置既有数据。
+7. 已提交渠道版本足够完整且 渠道 schema 与整合器兼容时，无需网络即可恢复统一投影；渠道也需重建时依赖匹配归档。缺证据或密钥准确报告限制，不能重置既有数据。
 8. 映射失败不抹除已采集渠道数据，采集覆盖可领先于整合覆盖；严格串行分页和磁盘 outbox 使内存不随历史页数增长。

@@ -200,6 +200,23 @@ class OuraChannelStore:
                 raise HealthError('CHANNEL_REVISION_NOT_FOUND', 'Channel revision does not exist for this connection')
             return self._revision(row,connection,cipher)
 
+    def current(self, connection, *, after=0, limit=1, items=None):
+        """Read current source heads in bounded revision-ID order."""
+        if type(limit) is not int or not 1 <= limit <= 1000:
+            raise HealthError('INVALID_LIMIT', 'Channel chunk limit must be between 1 and 1000')
+        filters, args = '', [connection.connection_id, after]
+        if items is not None:
+            filters = ' AND r.resource IN (' + ','.join('?' for _ in items) + ')'
+            args.extend(items)
+        with self._db() as db:
+            cipher = self._scope(db, connection, allow_purged=True)
+            rows = db.execute(
+                'SELECT r.* FROM revisions r WHERE r.connection_id=? AND r.revision_id>?'
+                + filters + ' AND EXISTS (SELECT 1 FROM heads h WHERE h.connection_id=r.connection_id'
+                ' AND h.resource=r.resource AND h.identity_hash=r.identity_hash AND h.revision_id=r.revision_id)'
+                ' ORDER BY r.revision_id LIMIT ?', (*args, limit))
+            return [self._revision(row, connection, cipher) for row in rows]
+
     def pending_count(self, connection, resource=None):
         with self._db() as db:
             self._scope(db,connection,allow_purged=True)

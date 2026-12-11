@@ -1,6 +1,6 @@
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS metadata (version INTEGER NOT NULL);
-INSERT INTO metadata SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM metadata);
+INSERT INTO metadata SELECT 2 WHERE NOT EXISTS (SELECT 1 FROM metadata);
 CREATE TABLE IF NOT EXISTS accounts (
  account_id TEXT PRIMARY KEY, display_name TEXT NOT NULL, status TEXT NOT NULL,
  data_revision INTEGER NOT NULL DEFAULT 0, coverage_revision INTEGER NOT NULL DEFAULT 0
@@ -40,31 +40,31 @@ CREATE TABLE IF NOT EXISTS policies (
 );
 '''
 
-# Channel projections use a separate versioned domain; account/auth state is unchanged.
+# Each unified row is also the indexed association to its one source record.
 SCHEMA += '''
-CREATE TABLE IF NOT EXISTS channel_projection_receipts (
+CREATE TABLE IF NOT EXISTS channel_records (
+ account_id TEXT NOT NULL, connection_id TEXT NOT NULL, channel_record_id TEXT NOT NULL,
+ resource TEXT NOT NULL, revision_id INTEGER NOT NULL, acquisition_sequence INTEGER NOT NULL,
+ integrator_version TEXT NOT NULL, rule TEXT NOT NULL, rule_version TEXT NOT NULL,
+ disposition TEXT NOT NULL, archive_id TEXT NOT NULL, payload_hash TEXT NOT NULL,
+ PRIMARY KEY(account_id,channel_record_id),
+ FOREIGN KEY(connection_id,account_id) REFERENCES connections(connection_id,account_id)
+);
+CREATE INDEX IF NOT EXISTS channel_records_connection ON channel_records(connection_id,account_id);
+CREATE TABLE IF NOT EXISTS channel_integration_receipts (
  account_id TEXT NOT NULL, connection_id TEXT NOT NULL, revision_id INTEGER NOT NULL,
- mapper_version TEXT NOT NULL, disposition TEXT NOT NULL,
- PRIMARY KEY(account_id,connection_id,revision_id,mapper_version)
+ integrator_version TEXT NOT NULL, disposition TEXT NOT NULL, rule TEXT, rule_version TEXT,
+ PRIMARY KEY(account_id,connection_id,revision_id,integrator_version),
+ FOREIGN KEY(connection_id,account_id) REFERENCES connections(connection_id,account_id)
 );
-CREATE TABLE IF NOT EXISTS channel_projected_heads (
- account_id TEXT NOT NULL, connection_id TEXT NOT NULL, resource TEXT NOT NULL,
- upstream_id TEXT NOT NULL, acquisition_sequence INTEGER NOT NULL, revision_id INTEGER NOT NULL,
- PRIMARY KEY(account_id,connection_id,resource,upstream_id)
-);
-CREATE TABLE IF NOT EXISTS channel_projections (
- account_id TEXT NOT NULL, connection_id TEXT NOT NULL, resource TEXT NOT NULL,
- upstream_id TEXT NOT NULL, child_key TEXT NOT NULL, group_key TEXT NOT NULL,
- candidate_json TEXT NOT NULL,
- PRIMARY KEY(account_id,connection_id,resource,upstream_id,child_key)
-);
-CREATE INDEX IF NOT EXISTS channel_projection_groups ON channel_projections(account_id,group_key);
 CREATE TABLE IF NOT EXISTS unified_records (
- entity_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, group_key TEXT NOT NULL,
- entity_type TEXT NOT NULL, revision INTEGER NOT NULL, active INTEGER NOT NULL,
+ entity_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, channel_record_id TEXT NOT NULL,
+ child_key TEXT NOT NULL, entity_type TEXT NOT NULL, revision INTEGER NOT NULL, active INTEGER NOT NULL,
  start TEXT, end TEXT, reporting_date TEXT, payload_json TEXT NOT NULL,
  field_states_json TEXT NOT NULL, lineage_json TEXT NOT NULL,
- UNIQUE(account_id,group_key)
+ UNIQUE(account_id,channel_record_id,child_key),
+ FOREIGN KEY(account_id,channel_record_id) REFERENCES channel_records(account_id,channel_record_id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS unified_query ON unified_records(account_id,entity_type,entity_id);
+CREATE INDEX IF NOT EXISTS unified_source_records ON unified_records(account_id,channel_record_id,entity_id);
 '''

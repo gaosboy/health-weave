@@ -372,12 +372,12 @@ class ChannelTests(unittest.TestCase):
         self.assertEqual(self.archive.read(batch,self.connection),b'{"data":[]}')
 
     def test_mapping_budget_retains_exact_evidence_and_pending_revision(self):
-        from core.adapters.link.oura.mapper import map_revision
+        from core.adapters.integration.oura import OuraIntegrator
         payload = {'id':'dense','day':'2026-01-01','sleep_phase_30_sec':'12'*2500}
         batch,_ = self.page([payload],resource='sleep')
         committed = self.store.pending(self.connection)[0]
         with self.assertRaises(HealthError) as failure:
-            map_revision(committed)
+            OuraIntegrator().integrate(committed, None)
         self.assertEqual(failure.exception.code,'MAPPING_BUDGET')
         self.assertEqual(self.store.pending(self.connection),[committed])
         self.assertEqual(json.loads(self.archive.read(batch,self.connection))['data'][0],payload)

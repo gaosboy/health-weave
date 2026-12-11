@@ -22,12 +22,15 @@ class Runtime:
         return Operations(self.engine, RequestContext(actor_account_id, client) if actor_account_id else None)
 
 
-def bootstrap(root=None, *, output_dir=None, key_store=None, demo_keys=False, link_factories=None, merge_factories=None):
+def bootstrap(root=None, *, output_dir=None, key_store=None, demo_keys=False, link_factories=None,
+              merge_factories=None, integrator_factories=None):
     paths = RuntimePaths.resolve(root, output_dir=output_dir)
     keys = key_store or (DemoFileKeyStore(paths.data / 'demo-keys') if demo_keys else SystemKeyStore(paths.root))
     archive = ArchiveStore(paths, keys)
-    links, merges = load_adapters(paths, archive, link_factories=link_factories, merge_factories=merge_factories)
+    links, merges, integrators = load_adapters(
+        paths, archive, link_factories=link_factories, merge_factories=merge_factories,
+        integrator_factories=integrator_factories)
     with writer_lock(paths):
         repository = Repository(paths)
         remember_output_root(paths)
-    return Runtime(paths, repository, archive, Engine(paths, repository, archive, links, merges))
+    return Runtime(paths, repository, archive, Engine(paths, repository, archive, links, merges, integrators))

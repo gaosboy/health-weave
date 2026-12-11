@@ -24,11 +24,11 @@
 | 资源注册表与同步规划 | 注册资源能力及日期/时刻/快照选择方式。先实现指定窗口与项目，再封装 range/full/incremental；明确端点包含性、时区、截止最新、基线与回看范围。快照不代表历史覆盖。 |
 | 串行分页与资源预算 | 按资源 → 有界切片 → 分页顺序执行，一次仅一个请求，不预取。保留过滤条件、校验终页/循环游标、遵守限流；限制耗时、响应大小、重试、拆分及映射工作量，积压记录留在磁盘。 |
 | 原始证据与渠道落库 | 业务解析前加密归档原始响应字节及获取上下文；以渠道事务一起提交完整修订、页回执和映射 outbox。利用稳定来源身份、证据哈希处理幂等与更新，不以空响应推断删除。 |
-| 映射与 Merge | 只映射已提交渠道版本；校验语义兼容性及合法值，保留转换规则、来源修订、mapper 版本和字段血缘。Merge 将兼容候选整合为稳定的统一实体；映射失败保留渠道数据与待处理工作。 |
+| 渠道整合器 | 注册标准入口，将已提交修订分发给领域规则。校验类型化结果，保留转换和血缘。由框架记录关联，按稳定子键覆盖，并支持双向追溯。 |
 | 事务、进度与恢复 | 核心投影/统一数据/回执提交后才确认渠道待办，不假定跨库原子性。采集与整合分别维护连续覆盖；利用回执幂等支持离线重放及中断提交恢复。使用连接级租约及短写锁，HTTP/退避不持有写锁。 |
 | 查询、CLI 与可观测性 | 通过 ToolChain 暴露有账户作用域的操作。逐请求展示窗口、页码、尝试、状态、条数、大小及耗时，结束后按资源汇总，采集与整合分开展示。保留脚本用结构化输出、明确退出码和无颜色降级；普通显示/观察者异常不影响同步。 |
 
-实现入口：[资源采集器](../../core/adapters/link/oura/collection.py)、[渠道模型](../../core/adapters/link/oura/channel_models.py)、[渠道存储](../../core/adapters/link/oura/channel_store.py)、[mapper](../../core/adapters/link/oura/mapper.py)、[Engine 编排](../../core/engine/channel_sync.py)、[公共操作](../../core/toolchain/operations.py)。字段覆盖说明可参考[映射清单](../oura-api/mapping.md)。
+实现入口：[资源采集器](../../core/adapters/link/oura/collection.py)、[渠道模型](../../core/adapters/link/oura/channel_models.py)、[渠道存储](../../core/adapters/link/oura/channel_store.py)、[渠道整合器](../../core/adapters/integration/oura/__init__.py)、[Engine 编排](../../core/engine/channel_sync.py)、[公共操作](../../core/toolchain/operations.py)。字段覆盖说明可参考[映射清单](../oura-api/mapping.md)。
 
 ## 验证与交付
 

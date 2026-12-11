@@ -36,7 +36,7 @@ Start with this entry, choose the relevant guide below, then follow its focused 
 | Task | Detailed guide |
 | --- | --- |
 | Change layers, models, account semantics, or extension contracts | [Architecture and contracts](docs/agent-guides/architecture.md) |
-| Implement or change Link/Merge, OAuth, mapping, sync, or platform specifications | [Source integration](docs/agent-guides/source-integration.md) · [Oura case](docs/agent-guides/oura-integration-case.md) |
+| Implement or change Link, channel integrators, OAuth, sync, or platform specifications | [Source integration](docs/agent-guides/source-integration.md) · [Oura case](docs/agent-guides/oura-integration-case.md) |
 | Change CLI/API/Skill operations, analyzers, reports, or consumer assets | [Applications and reports](docs/agent-guides/applications.md) |
 | Change storage, paths, encryption, recovery, purge, or local maintenance | [Runtime data and security](docs/agent-guides/runtime-data.md) |
 | Select and run checks, validate installation, demo, or documentation | [Verification](docs/agent-guides/verification.md) |

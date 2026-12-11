@@ -146,7 +146,9 @@ class NamedQuantity(ValidatedPayload):
 
     def __post_init__(self):
         super().__post_init__()
-        if self.unit in ('s', 'm', 'kg', 'kcal', 'count', 'MET min'):
+        # Distance remaining to a goal is a signed difference.
+        if (self.unit in ('s', 'm', 'kg', 'kcal', 'count', 'MET min')
+                and (self.name, self.unit) != ('meters_to_target', 'm')):
             _nonnegative(self.value)
 
 

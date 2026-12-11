@@ -237,8 +237,6 @@ class SyncService:
             policy = policy or self._policy(db, owner)
             self._merge(db, owner, self._candidates(db, owner), policy)
             db.execute('INSERT OR REPLACE INTO policies VALUES(?,?)', (owner, encode(policy)))
-            from .channel_sync import ChannelSyncService
-            ChannelSyncService(self.engine).rebuild(db, owner)
             return {'account_id': owner, 'actor_account_id': context.actor_account_id, 'status': 'succeeded'}
 
     def purge_connection(self, context, connection_id, account_id='self'):

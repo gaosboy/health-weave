@@ -12,9 +12,11 @@ class Repository:
         self.path = paths.data / 'core.sqlite3'
         with self.connect() as db:
             db.execute('PRAGMA journal_mode=WAL')
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='metadata'").fetchone():
+                versions = [row[0] for row in db.execute('SELECT version FROM metadata')]
+                if versions != [2]:
+                    raise HealthError('SCHEMA_INCOMPATIBLE', 'Unsupported core schema; clear old health data with the repository reset helper')
             db.executescript(SCHEMA)
-            if db.execute('SELECT version FROM metadata').fetchone()[0] != 1:
-                raise HealthError('SCHEMA_INCOMPATIBLE', 'Unsupported database schema')
         os.chmod(self.path, 0o600)
 
     @contextmanager

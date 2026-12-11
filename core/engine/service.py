@@ -11,9 +11,10 @@ def encode(value):
 
 
 class Engine:
-    def __init__(self, paths, repository, archive, links, merges):
+    def __init__(self, paths, repository, archive, links, merges, integrators):
         self.paths, self.repository, self.archive = paths, repository, archive
         self.links, self.merges = links, merges
+        self.integrators = integrators
 
     def actor(self, db, context):
         if context is None:

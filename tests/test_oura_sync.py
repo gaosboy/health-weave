@@ -43,11 +43,6 @@ class ChannelLink:
     def channel_store(self):
         from core.adapters.link.oura.channel_store import OuraChannelStore
         return OuraChannelStore(self.paths, self.archive)
-    def map_revision(self, revision):
-        if self.fail_mapping:
-            raise HealthError('MAPPING_FAILED', 'Synthetic mapping failure')
-        from core.adapters.link.oura.mapper import map_revision
-        return map_revision(revision)
     def collect(self, connection, resource, start, end, kind, timezone, operation_id, commit_guard):
         store = self.channel_store()
         self.calls.append((resource, start, end))
@@ -73,6 +68,15 @@ class ChannelSyncTests(unittest.TestCase):
         self.owner = self.ops.accounts.create('Synthetic owner')
         self.conn = self.ops.connections.connect('oura', account_id=self.owner.account_id)
         self.link = self.runtime.engine.links['oura']
+        integrator = self.runtime.engine.integrators['oura']
+        original = integrator.integrate
+
+        def integrate(revision, context):
+            if self.link.fail_mapping:
+                raise HealthError('MAPPING_FAILED', 'Synthetic mapping failure')
+            return original(revision, context)
+
+        integrator.integrate = integrate
     def sync(self, **extra):
         args = dict(account_id=self.owner.account_id, connection_id=self.conn.connection_id,
                     start='2026-01-01', end='2026-01-03', items=('daily_activity',))
@@ -227,13 +231,13 @@ class ActualOuraPipelineTests(unittest.TestCase):
             self.assertEqual(record.reporting_date, '2026-01-01')
             with patch.object(runtime.engine.links['oura'], 'transport', side_effect=AssertionError('No network')):
                 self.assertEqual(ops.sync.recover()['status'], 'succeeded')
-                self.assertEqual(ops.health.explain(record.entity_id)['selected']['source'], 'oura')
+                self.assertEqual(ops.health.explain(record.entity_id)['evidence']['source'], 'oura')
 
 class DeviceQueryTests(unittest.TestCase):
     def test_device_queries_have_separate_public_scope(self):
         from core.engine.channel_sync import ChannelSyncService
         from core.language.channel import ChannelRevision
-        from core.adapters.link.oura.mapper import map_revision
+        from core.engine.channel_integration import integrate
         with tempfile.TemporaryDirectory() as root:
             runtime = bootstrap(root, key_store=Keys(), link_factories=(ChannelLink,))
             actor = runtime.operations().accounts.create('Synthetic owner')
@@ -242,8 +246,7 @@ class DeviceQueryTests(unittest.TestCase):
             revision = ChannelRevision(actor.account_id, conn.connection_id, 'ring_configuration', 'ring-1', 1, 1,
                        {'id': 'ring-1', 'firmware_version': 'synthetic'}, 'archive', 'hash', 1)
             service = ChannelSyncService(runtime.engine)
-            with service.guard(conn):
-                service._apply(conn, revision, map_revision(revision), '1')
+            integrate(runtime.engine, conn, revision, lambda: service.guard(conn))
             self.assertEqual(len(ops.devices.query().records), 1)
             self.assertEqual(ops.health.query(entity='all').records, ())
             with self.assertRaises(HealthError):
@@ -272,13 +275,12 @@ class IntegrationReviewRegressions(unittest.TestCase):
     def test_unified_instant_filter_normalizes_source_offset(self):
         from core.engine.channel_sync import ChannelSyncService
         from core.language.channel import ChannelRevision
-        from core.adapters.link.oura.mapper import map_revision
+        from core.engine.channel_integration import integrate
         revision = ChannelRevision(self.owner.account_id, self.conn.connection_id, 'sleep', 'sleep-1', 999, 1,
             {'id': 'sleep-1', 'day': '2026-01-01', 'bedtime_start': '2026-01-01T22:00:00.1+08:00',
              'bedtime_end': '2026-01-02T06:00:00+08:00', 'total_sleep_duration': 26000}, 'archive', 'hash', 1)
         service = ChannelSyncService(self.runtime.engine)
-        with service.guard(self.conn):
-            service._apply(self.conn, revision, map_revision(revision), '1')
+        integrate(self.runtime.engine, self.conn, revision, lambda: service.guard(self.conn))
         query = self.ops.health.query(account_id=self.owner.account_id, entity='sleep_episode',
                     start='2026-01-01T14:00:00Z', end='2026-01-01T14:00:00.2Z')
         self.assertEqual(len(query.records), 1)
@@ -291,7 +293,7 @@ class IntegrationReviewRegressions(unittest.TestCase):
         self.assertEqual(result['status'], 'succeeded')
         second = self.ops.health.query(account_id=self.owner.account_id, entity='daily_activity')
         self.assertEqual(first.records[0].entity_id, second.records[0].entity_id)
-        self.assertEqual(second.records[0].provenance['policy_version'], 2)
+        self.assertEqual(second.records[0], first.records[0])
 
 class QueryBudgetTests(unittest.TestCase):
     setUp = ChannelSyncTests.setUp
@@ -304,3 +306,164 @@ class QueryBudgetTests(unittest.TestCase):
             first = self.ops.health.query(account_id=self.owner.account_id, entity='daily_activity')
         self.assertLess(len(first.records), 20)
         self.assertTrue(first.coverage['next_cursor'])
+
+
+class RecordAssociationTests(unittest.TestCase):
+    setUp = ChannelSyncTests.setUp
+    sync = ChannelSyncTests.sync
+
+    def test_source_association_lookup_and_overwrite_preserve_identity(self):
+        self.sync()
+        scope = dict(account_id=self.owner.account_id)
+        first, = self.ops.health.query(entity='daily_activity', **scope).records
+        by_entity = self.ops.integration.related(entity_id=first.entity_id, **scope)
+        channel_id = by_entity['channel_record']['channel_record_id']
+        by_channel = self.ops.integration.related(channel_record_id=channel_id, **scope)
+        self.assertEqual(by_channel['records'][0]['entity_id'], first.entity_id)
+        with self.assertRaises(HealthError):
+            self.ops.integration.related(entity_id=first.entity_id)
+        self.link.items[0]['steps'] = 123
+        self.sync()
+        current, = self.ops.health.query(entity='daily_activity', **scope).records
+        self.assertEqual(current.entity_id, first.entity_id)
+        self.assertEqual(current.payload.steps, 123)
+        self.assertGreater(current.revision, first.revision)
+        self.assertEqual(self.ops.integration.related(entity_id=current.entity_id, **scope)
+                         ['channel_record']['channel_record_id'], channel_id)
+
+    def test_split_output_pagination_withdrawal_and_reactivation(self):
+        scope = dict(account_id=self.owner.account_id)
+        self.link.items[0]['class_5_min'] = '123'
+        self.assertEqual(self.sync()['status'], 'succeeded')
+        first, = self.ops.health.query(entity='daily_activity', **scope).records
+        page = self.ops.integration.related(entity_id=first.entity_id, limit=1, **scope)
+        channel_id = page['channel_record']['channel_record_id']
+        cursor = page['next_cursor']
+        next_page = self.ops.integration.related(channel_record_id=channel_id, limit=1, cursor=cursor, **scope)
+        initial_ids = {page['records'][0]['entity_id'], next_page['records'][0]['entity_id']}
+        removed_id, = initial_ids - {first.entity_id}
+        self.link.items[0].pop('class_5_min')
+        self.assertEqual(self.sync()['status'], 'succeeded')
+        self.assertEqual(self.ops.health.query(entity='signal_series', **scope).records, ())
+        with self.assertRaises(HealthError) as failure:
+            self.ops.integration.related(channel_record_id=channel_id, cursor=cursor, **scope)
+        self.assertEqual(failure.exception.code, 'INVALID_CURSOR')
+        all_children = self.ops.integration.related(entity_id=removed_id, include_inactive=True, **scope)
+        self.assertEqual({row['entity_id']: row['active'] for row in all_children['records']},
+                         {first.entity_id: True, removed_id: False})
+        self.link.items[0]['class_5_min'] = '321'
+        self.assertEqual(self.sync()['status'], 'succeeded')
+        final = self.ops.integration.related(channel_record_id=channel_id, **scope)
+        self.assertEqual({row['entity_id'] for row in final['records']}, initial_ids)
+        self.ops.data.purge_connection(self.conn.connection_id, **scope)
+        with self.assertRaises(HealthError) as failure:
+            self.ops.integration.related(channel_record_id=channel_id, **scope)
+        self.assertEqual(failure.exception.code, 'RECORD_NOT_FOUND')
+
+    def test_versioned_offline_reintegration_and_atomic_failure(self):
+        from dataclasses import replace
+
+        self.assertEqual(self.sync()['status'], 'succeeded')
+        scope = dict(account_id=self.owner.account_id)
+        old, = self.ops.health.query(entity='daily_activity', **scope).records
+        original = self.runtime.engine.integrators['oura'].integrate
+        integrator = self.runtime.engine.integrators['oura']
+        integrator.version = '2'
+
+        def updated(revision, context):
+            result = original(revision, context)
+            channel = context.related_by_channel_record(revision.channel_record_id)
+            self.assertEqual(channel['records'][0]['payload'].steps, 0)
+            first = replace(result.outputs[0], payload=replace(result.outputs[0].payload, steps=88))
+            return replace(result, outputs=(first, first))
+
+        integrator.integrate = updated
+        with patch.object(self.link, 'collect', side_effect=AssertionError('Reintegration must be offline')):
+            failed = self.ops.integration.reintegrate(items=['daily_activity'], **scope)
+            self.assertEqual(failed['status'], 'failed')
+            self.assertEqual(failed['errors'][0]['code'], 'INVALID_INTEGRATION')
+            self.assertEqual(self.ops.health.query(entity='daily_activity', **scope).records, (old,))
+
+            def foreign_claim(revision, context):
+                result = updated(revision, context)
+                output = replace(result.outputs[0], lineage={'account_id': 'different-account'})
+                return replace(result, outputs=(output,))
+
+            integrator.integrate = foreign_claim
+            rejected = self.ops.integration.reintegrate(items=['daily_activity'], **scope)
+            self.assertEqual(rejected['errors'][0]['code'], 'CANDIDATE_SCOPE')
+            self.assertEqual(self.ops.health.query(entity='daily_activity', **scope).records, (old,))
+
+            def valid(revision, context):
+                result = updated(revision, context)
+                return replace(result, outputs=result.outputs[:1])
+
+            integrator.integrate = valid
+            result = self.ops.integration.reintegrate(items=['daily_activity'], **scope)
+            self.assertEqual((result['status'], result['applied']), ('succeeded', 1))
+            again = self.ops.integration.reintegrate(items=['daily_activity'], **scope)
+            self.assertEqual((again['status'], again['applied']), ('succeeded', 0))
+        new, = self.ops.health.query(entity='daily_activity', **scope).records
+        self.assertEqual((new.entity_id, new.payload.steps), (old.entity_id, 88))
+        self.assertEqual(new.provenance['integrator_version'], '2')
+
+
+class IntegratorRegistrationTests(unittest.TestCase):
+    def test_peer_channel_keeps_identical_origin_separate_and_cannot_cross_connection(self):
+        from dataclasses import replace
+        from core.adapters.integration.oura import OuraIntegrator
+        from core.engine.channel_integration import integrate
+        from core.engine.channel_sync import ChannelSyncService
+        from core.language.channel import ChannelRevision
+        from core.language.health.entities import Observation, OriginIdentity, Projection
+        from core.language.integration import IntegrationResult
+
+        class PeerLink(ChannelLink):
+            source = 'peer'
+
+            def channel_store(self):
+                from types import SimpleNamespace
+                return SimpleNamespace(pending_count=lambda _: 0, coverage_entries=lambda _: ())
+
+        origin = OriginIdentity('device', 'heart', 'sample-1', 'bpm')
+
+        class OuraRule(OuraIntegrator):
+            def integrate(self, revision, context):
+                return IntegrationResult('heart-rate', '1', (
+                    Projection('bpm', 'observation', Observation('heart_rate', 60, 'bpm'),
+                               origin_identity=origin),))
+
+        class PeerRule(OuraRule):
+            source = 'peer'
+
+            def integrate(self, revision, context):
+                with self_test.assertRaises(HealthError) as failure:
+                    context.related_by_entity(first_id)
+                self_test.assertEqual(failure.exception.code, 'RECORD_NOT_FOUND')
+                result = super().integrate(revision, context)
+                return replace(result, rule='peer-heart-rate')
+
+        self_test = self
+        with tempfile.TemporaryDirectory() as root:
+            for factories in ((OuraRule,), (OuraRule, OuraRule, PeerRule)):
+                with self.assertRaises(HealthError) as failure:
+                    bootstrap(root, key_store=Keys(), link_factories=(ChannelLink, PeerLink),
+                              integrator_factories=factories)
+                self.assertEqual(failure.exception.code, 'INTEGRATOR_CONFIGURATION')
+            runtime = bootstrap(root, key_store=Keys(), link_factories=(ChannelLink, PeerLink),
+                                integrator_factories=(OuraRule, PeerRule))
+            owner = runtime.operations().accounts.create('Synthetic owner')
+            ops = runtime.operations(owner.account_id)
+            first_conn, second_conn = ops.connections.connect('oura'), ops.connections.connect('peer')
+            service = ChannelSyncService(runtime.engine)
+            revision = ChannelRevision(owner.account_id, first_conn.connection_id, 'heartrate', 'same-upstream',
+                                       1, 1, {}, 'archive', 'hash', 1)
+            integrate(runtime.engine, first_conn, revision, lambda: service.guard(first_conn))
+            first_id = ops.health.query().records[0].entity_id
+            integrate(runtime.engine, second_conn, replace(revision, connection_id=second_conn.connection_id),
+                      lambda: service.guard(second_conn))
+            rows = ops.health.query().records
+            self.assertEqual(len(rows), 2)
+            associations = [ops.integration.related(entity_id=row.entity_id)['channel_record'] for row in rows]
+            self.assertEqual({item['source'] for item in associations}, {'oura', 'peer'})
+            self.assertEqual(len({item['channel_record_id'] for item in associations}), 2)

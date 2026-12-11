@@ -26,6 +26,29 @@ class ResetRuntimeTests(unittest.TestCase):
                               capture_output=True,text=True,timeout=10)
         return result,json.loads(result.stdout) if result.stdout.strip() else None
 
+    def test_old_core_reset_discards_health_schema_and_preserves_binding(self):
+        runtime, account, _ = self.health_runtime()
+        with runtime.repository.connect() as db:
+            db.execute('DROP TABLE unified_records')
+            db.execute('DROP TABLE channel_integration_receipts')
+            db.execute('DROP TABLE channel_records')
+            db.execute('CREATE TABLE unified_records (entity_id TEXT PRIMARY KEY)')
+            for table in ('channel_projections', 'channel_projected_heads', 'channel_projection_receipts'):
+                db.execute(f'CREATE TABLE {table} (connection_id TEXT)')
+            db.execute('UPDATE metadata SET version=1')
+        rejected, _ = self.run_reset('--unified-data')
+        self.assertNotEqual(rejected.returncode, 0)
+        applied, result = self.run_reset('--unified-data', '--oura-data', '--apply')
+        self.assertEqual(applied.returncode, 0, result)
+        fresh = bootstrap(self.root, key_store=self.keys)
+        ops = fresh.operations(account.account_id)
+        self.assertEqual(ops.accounts.default(), account)
+        self.assertEqual(len(ops.authorization.status('oura')), 1)
+        self.assertEqual(ops.health.query(entity='daily_activity').records, ())
+        with fresh.repository.connect() as db:
+            self.assertEqual(db.execute('SELECT version FROM metadata').fetchone()[0], 2)
+            self.assertIsNone(db.execute("SELECT 1 FROM sqlite_master WHERE name='channel_projections'").fetchone())
+
     def populated_runtime(self):
         from core.adapters.link.oura import OuraLink
         runtime=bootstrap(self.root,key_store=self.keys)
@@ -48,7 +71,7 @@ class ResetRuntimeTests(unittest.TestCase):
         ops=runtime.operations(account.account_id)
         link=runtime.engine.links['oura']
         if fail_mapping:
-            link.map_revision=lambda _:(_ for _ in ()).throw(ValueError('Synthetic mapping failure'))
+            runtime.engine.integrators['oura'].integrate=lambda *_:(_ for _ in ()).throw(ValueError('Synthetic mapping failure'))
         link.transport=lambda *a,**kw:RawResponse(200,{},json.dumps({'data':[
             {'id':'synthetic-activity','day':'2026-01-01','steps':123,'future_private_field':'private-health-marker'}
         ],'next_token':None}).encode())
@@ -90,8 +113,8 @@ class ResetRuntimeTests(unittest.TestCase):
         self.assertIn(family,ops.accounts.list())
         self.assertEqual(len(ops.authorization.status('oura')),1)
         self.assertTrue((self.root/'output/report.html').exists())
-        for table in ('records','unified_records','source_heads','batches','channel_projections',
-                      'channel_projected_heads','channel_projection_receipts','jobs'):
+        for table in ('records','unified_records','source_heads','batches','channel_records',
+                      'channel_integration_receipts','jobs'):
             self.assertEqual(self.count('data/core.sqlite3',table),0,table)
         with closing(sqlite3.connect(channel)) as db:
             self.assertEqual(db.execute('SELECT payload FROM revisions ORDER BY revision_id').fetchall(),ciphertexts)
@@ -272,7 +295,7 @@ class ResetRuntimeTests(unittest.TestCase):
         result,_=self.run_reset('--unified-data','--apply')
         self.assertNotEqual(result.returncode,0)
         self.assertGreater(self.count('data/core.sqlite3','unified_records'),0)
-        self.assertGreater(self.count('data/core.sqlite3','channel_projection_receipts'),0)
+        self.assertGreater(self.count('data/core.sqlite3','channel_integration_receipts'),0)
         with closing(sqlite3.connect(self.root/'data/providers/oura/health.sqlite3')) as db:
             self.assertEqual(db.execute('SELECT count(*) FROM revisions WHERE acknowledged=0').fetchone()[0],1)
         with runtime.repository.connect() as db:db.execute('DROP TRIGGER refuse_reset')

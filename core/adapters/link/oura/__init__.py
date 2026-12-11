@@ -1,4 +1,4 @@
-"""Oura authorization, serial channel acquisition, and committed-revision mapping."""
+"""Oura authorization and serial channel acquisition."""
 import base64
 import hashlib
 import json
@@ -28,7 +28,6 @@ def validate_redirect(uri):
 class OuraLink:
     contract_version = '1'
     version = '4'
-    mapper_version = '1'
     source = 'oura'
     synthetic = False
 
@@ -43,7 +42,7 @@ class OuraLink:
     def describe(self):
         from ....language.health.entities import ENTITY_TYPES
         return {'source': self.source, 'version': self.version, 'synthetic': False, 'oauth': True,
-                'entities': sorted(ENTITY_TYPES), 'mapper_version': self.mapper_version, 'channel_schema': 'oura-1.43', 'range': True, 'incremental': True, 'webhook': False,
+                'entities': sorted(ENTITY_TYPES), 'channel_schema': 'oura-1.43', 'range': True, 'incremental': True, 'webhook': False,
                 'channel_model': True, 'progress_events': True, 'resources': describe_resources(), 'api_version': '2.0', 'snapshot': '1.43'}
 
     def channel_store(self):
@@ -55,10 +54,6 @@ class OuraLink:
     def collect(self, connection, resource, start, end, kind, timezone, operation_id, commit_guard, *, progress=None):
         self._check_consent(connection, resource)
         yield from Collector(self, progress=progress).collect(connection, resource, start, end, kind, timezone, operation_id, commit_guard)
-
-    def map_revision(self, revision):
-        from .mapper import map_revision
-        return map_revision(revision)
 
     def _check_consent(self, connection, resource):
         if resource not in REGISTRY:
