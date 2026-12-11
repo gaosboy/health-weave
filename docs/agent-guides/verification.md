@@ -4,6 +4,8 @@
 
 Read when selecting checks or validating a change. Use the [test index](../../tests/README.md) to select focused suites. Verify actual output before claiming success.
 
+Every feature or behavior change also requires the findings and verdict from a separate evaluator Session. Use the [independent development and evaluation guide](independent-evaluation.md) to define acceptance cases before implementation and evaluate the exact candidate.
+
 ## Environment and baseline commands
 
 Python 3.11+; file locking currently supports macOS/Linux. Run from the repository root, using the single project `.venv/`. Create/install it if absent or installation metadata changed:

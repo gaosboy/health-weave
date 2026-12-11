@@ -15,6 +15,7 @@ Health Weave 是面向智能体和家庭的本地多数据源健康系统。合�
 - 真实健康内容、Token、密钥、数据库、私人报告及运行配置不得进入 Git、普通日志、夹具或发布包。测试使用合成数据、平台替身及临时目录。真实授权和同步需另行取得用户授权。
 - 运行状态独立于源码和分发包。默认根目录为 `~/.health-weave/record/`，合成演示可使用被忽略的 `.runtime/`。正常使用系统 keyring，演示密钥仅用于合成来源。
 - 使用 Python 3.11+ 和 macOS/Linux，开发、测试及执行共用项目 `.venv/`。发行名、CLI、运行基础目录及 keyring 服务名使用 `health-weave`，Python 包名为 `core`。
+- 任意功能开发或行为变更均须执行[独立开发与评估](docs/agent-guides/independent-evaluation-zh.md)。实现前先在独立 Session 启动评估子任务，由评估智能体先写评估合约和正常、异常用例。开发与评估智能体仅通过本地交接文档传递信息，双方隔离对话上下文和记忆。只交付评估通过的候选版本。
 - 除非用户明确要求不提交，每个完整逻辑变更须验证、审查差异和暂存内容并本地提交，只暂存相关文件。结束前检查 Git 状态，报告提交标识、验证及剩余变更。无法提交时说明原因并保留现场。本地提交不代表允许推送或发布。
 
 ## 仓库目录
@@ -35,6 +36,7 @@ Health Weave 是面向智能体和家庭的本地多数据源健康系统。合�
 
 | 任务 | 详细指南 |
 | --- | --- |
+| 开发功能或改变行为 | [独立开发与评估](docs/agent-guides/independent-evaluation-zh.md) |
 | 修改分层、模型、账户语义或扩展契约 | [架构与契约](docs/agent-guides/architecture-zh.md) |
 | 实现或修改 Link、渠道整合器、OAuth、同步或平台规范 | [来源接入](docs/agent-guides/source-integration-zh.md) · [Oura 用例](docs/agent-guides/oura-integration-case-zh.md) |
 | 修改 CLI/API/Skill 操作、分析器、报告或使用资源 | [应用与报告](docs/agent-guides/applications-zh.md) |

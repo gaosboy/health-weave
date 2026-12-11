@@ -15,6 +15,7 @@ Health Weave is a local, multi-source health system for agents and families. The
 - Never put real health content, tokens, keys, databases, private reports, or runtime configuration in Git, ordinary logs, fixtures, or release packages. Tests use synthetic data, platform doubles, and temporary directories. Real authorization and synchronization require separate user authorization.
 - Keep runtime state outside source and packages. Default: `~/.health-weave/record/`; synthetic demos may use ignored `.runtime/`. Use system keyring normally; demo keys are only for synthetic sources.
 - Use Python 3.11+ on macOS/Linux and one project `.venv/` for development, tests, and execution. The distribution, CLI, runtime base directory, and keyring service use `health-weave`; the Python package is `core`.
+- For every feature or behavior change, run [independent development and evaluation](docs/agent-guides/independent-evaluation.md). Start the evaluator in a separate Session before implementation. It writes the evaluation contract and normal and abnormal cases first. The developer and evaluator exchange information through local handoff documents, with no shared conversation context or memory. Deliver only a candidate that the evaluator has passed.
 - Validate each complete logical change, review its diff and staged content, and commit it locally unless the user explicitly requests no commits. Stage only related files. Check final Git status and report commit IDs, verification, and remaining changes. Explain blocked commits and preserve the work. Local commits do not authorize pushing or publishing.
 
 ## Repository map
@@ -35,6 +36,7 @@ Start with this entry, choose the relevant guide below, then follow its focused 
 
 | Task | Detailed guide |
 | --- | --- |
+| Develop a feature or change behavior | [Independent development and evaluation](docs/agent-guides/independent-evaluation.md) |
 | Change layers, models, account semantics, or extension contracts | [Architecture and contracts](docs/agent-guides/architecture.md) |
 | Implement or change Link, channel integrators, OAuth, sync, or platform specifications | [Source integration](docs/agent-guides/source-integration.md) · [Oura case](docs/agent-guides/oura-integration-case.md) |
 | Change CLI/API/Skill operations, analyzers, reports, or consumer assets | [Applications and reports](docs/agent-guides/applications.md) |
