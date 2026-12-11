@@ -71,24 +71,21 @@ class ArchiveStore:
         except (InvalidToken, ValueError, TypeError, KeyError, OSError):
             raise HealthError('ARCHIVE_INVALID', 'Archive is missing or fails integrity validation') from None
 
-    def _decode(self, path, connection):
-        batch, payload, _ = self._decode_full(path, connection)
-        return batch, payload
-
-    def context(self, batch, connection):
-        """Read acquisition context from authenticated, encrypted evidence."""
-        actual, _, context = self._decode_full(self._directory(connection) / (safe_id(batch.archive_id) + '.enc'), connection)
-        if actual != batch:
-            raise HealthError('ARCHIVE_INVALID', 'Archive metadata does not match the stored evidence')
-        return context
-
-    def read(self, batch, connection):
+    def read_evidence(self, batch, connection):
+        """Authenticate the stored response and its acquisition context together."""
         if (batch.account_id, batch.connection_id, batch.source) != (connection.account_id, connection.connection_id, connection.source):
             raise HealthError('EVIDENCE_MISMATCH', 'Archive reference belongs to a different owner or connection')
-        actual, payload = self._decode(self._directory(connection) / (safe_id(batch.archive_id) + '.enc'), connection)
+        actual, payload, context = self._decode_full(
+            self._directory(connection) / (safe_id(batch.archive_id) + '.enc'), connection)
         if actual != batch:
             raise HealthError('ARCHIVE_INVALID', 'Archive metadata does not match the stored evidence')
-        return payload
+        return payload, context
+
+    def context(self, batch, connection):
+        return self.read_evidence(batch, connection)[1]
+
+    def read(self, batch, connection):
+        return self.read_evidence(batch, connection)[0]
 
     def batches(self, connection):
         batches = []
@@ -100,8 +97,13 @@ class ArchiveStore:
 
     def scan(self, connection):
         """Yield independent archive references or safe integrity errors."""
+        for evidence in self.scan_evidence(connection):
+            yield evidence if isinstance(evidence, HealthError) else evidence[0]
+
+    def scan_evidence(self, connection):
+        """Yield authenticated references, response bytes and context one page at a time."""
         for path in self.evidence_paths(connection):
             try:
-                yield self._decode(path, connection)[0]
+                yield self._decode_full(path, connection)
             except HealthError as error:
                 yield error

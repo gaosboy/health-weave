@@ -189,7 +189,9 @@ class Collector:
                                         transport_filters=_filters(resource, lower, upper, kind, timezone))
                     with guard():
                         batch = link.archive.write(connection, response.body, context=page_context)
-                        receipt = store.ingest(connection, batch)
+                    del response
+                    receipt = store.ingest(connection, batch, commit_guard=guard)
+                    with guard():
                         next_cursor = receipt['next_token']
                         if next_cursor is not None and store.cursor_seen(connection, context, next_cursor):
                             raise HealthError('OURA_CURSOR_CYCLE', 'Oura repeated a pagination cursor')
@@ -199,8 +201,6 @@ class Collector:
                             store.complete_slice(connection, resource.name, context['start'], context['end'], kind,
                                                  timezone, (line.strip() for line in page_ids))
                     receipt['count'] = receipt['record_count']
-                    # Drop the exact response before handing committed metadata to Engine.
-                    del response
                     self.progress.emit('page_committed', received=receipt['record_count'],
                                        new_revisions=len(receipt['revision_ids']), **details)
                     yield receipt

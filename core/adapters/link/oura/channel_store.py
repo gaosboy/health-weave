@@ -5,7 +5,7 @@ Payloads, upstream identities, cursor values and acquisition context are encrypt
 Callers must hold the runtime write/active-connection guard around mutations;
 SQLite also serializes private store transactions. No network I/O occurs here.
 """
-from contextlib import contextmanager, closing
+from contextlib import contextmanager, closing, nullcontext
 from datetime import date, datetime
 import hashlib
 import json
@@ -60,11 +60,11 @@ class OuraChannelStore:
             db.executescript(SCHEMA)
 
     @contextmanager
-    def _db(self):
+    def _db(self, *, write=True):
         with closing(sqlite3.connect(self.path, timeout=10)) as db:
             db.row_factory = sqlite3.Row
             db.execute('PRAGMA secure_delete=ON')
-            db.execute('BEGIN IMMEDIATE')
+            db.execute('BEGIN IMMEDIATE' if write else 'BEGIN')
             with db:
                 yield db
 
@@ -113,10 +113,11 @@ class OuraChannelStore:
             self._scope(db, connection)
             return db.execute('SELECT 1 FROM pages WHERE connection_id=? AND scope_hash=? AND cursor_hash=? LIMIT 1', (connection.connection_id,_hash(self._context_scope(context)),_hash(cursor))).fetchone() is not None
 
-    def ingest(self, connection, batch):
-        # Evidence is authenticated and read before any channel record can commit.
-        body = self.archive.read(batch, connection)
-        context = self.archive.context(batch, connection)
+    def ingest(self, connection, batch, *, commit_guard=nullcontext):
+        body, context = self.archive.read_evidence(batch, connection)
+        return self._ingest_evidence(connection, batch, body, context, commit_guard)
+
+    def _ingest_evidence(self, connection, batch, body, context, commit_guard):
         if not isinstance(context, dict):
             raise HealthError('CHANNEL_CONTEXT_INVALID', 'Archived page has incomplete acquisition context')
         if 'operation_id' not in context and 'operation' in context:
@@ -124,6 +125,13 @@ class OuraChannelStore:
         required = ('operation_id','resource','start','end','kind','timezone','page_ordinal','acquisition_sequence')
         if not isinstance(context, dict) or any(k not in context for k in required) or context['resource'] not in RESOURCE_MODELS or type(context['acquisition_sequence']) is not int or context['acquisition_sequence'] < 1 or type(context['page_ordinal']) is not int or context['page_ordinal'] < 0:
             raise HealthError('CHANNEL_CONTEXT_INVALID', 'Archived page has incomplete acquisition context')
+        # Recovery still authenticates every archive. A committed receipt can
+        # then skip business parsing unless its legacy page-order entry is missing.
+        with self._db(write=False) as db:
+            existing = db.execute('SELECT p.* FROM pages p JOIN page_order o USING(page_id) '
+                                  'WHERE p.page_id=?', (batch.archive_id,)).fetchone()
+            if existing:
+                return self._page_receipt(db, connection, existing)
         try:
             response = json.loads(body, parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
             records = [response] if context['resource'] == 'personal_info' else response['data']
@@ -133,30 +141,29 @@ class OuraChannelStore:
         except (ValueError, KeyError, TypeError):
             raise HealthError('CHANNEL_INVALID', 'Archived Oura response has an unusable page shape') from None
         models = [decode_resource(context['resource'], value) for value in records]
-        hashes = {}
+        prepared = {}
         for model in models:
-            identity = _hash(model.upstream_id)
+            upstream_id = model.upstream_id
+            identity = _hash(upstream_id)
             fingerprint = _hash(model.payload)
-            if identity in hashes and hashes[identity] != fingerprint:
-                with self._db() as db:
+            if identity in prepared and prepared[identity][0] != fingerprint:
+                with commit_guard(), self._db() as db:
                     self._scope(db, connection, create=True)
                     db.execute('INSERT OR IGNORE INTO conflicts VALUES(?,?,?)', (connection.connection_id,batch.archive_id,identity))
                 raise HealthError('CHANNEL_CONFLICT', 'Oura page contains conflicting records with the same identity')
-            hashes[identity] = fingerprint
-        with self._db() as db:
+            if identity not in prepared:
+                prepared[identity] = fingerprint, _json({'upstream_id': upstream_id, 'payload': model.payload})
+        with commit_guard(), self._db() as db:
             cipher = self._scope(db, connection, create=True)
             existing = db.execute('SELECT * FROM pages WHERE page_id=?', (batch.archive_id,)).fetchone()
             if existing:
-                if existing['connection_id'] != connection.connection_id:
-                    raise HealthError('OWNER_MISMATCH', 'Page belongs to a different connection')
+                receipt = self._page_receipt(db, connection, existing, cipher=cipher)
                 db.execute('INSERT OR IGNORE INTO page_order VALUES(?,?,?)',(batch.archive_id,context['page_ordinal'],context['acquisition_sequence']))
-                return self._decode(cipher, existing['receipt'])['page']
+                return receipt
             db.execute('UPDATE connections SET sequence=MAX(sequence,?) WHERE connection_id=?', (context['acquisition_sequence'],connection.connection_id))
             revisions = []
             evidence_revisions = set()
-            for model in models:
-                identity = _hash(model.upstream_id)
-                fingerprint = hashes[identity]
+            for identity, (fingerprint, payload) in prepared.items():
                 head = db.execute('SELECT r.*,h.acquisition_sequence AS head_sequence FROM heads h JOIN revisions r USING(revision_id) WHERE h.connection_id=? AND h.resource=? AND h.identity_hash=?', (connection.connection_id,context['resource'],identity)).fetchone()
                 if head:
                     evidence_revisions.add(head['revision_id'])
@@ -168,7 +175,7 @@ class OuraChannelStore:
                     if context['acquisition_sequence'] == head['head_sequence']:
                         raise HealthError('CHANNEL_CONFLICT', 'Acquisition contains conflicting record revisions')
                 revision = head['revision'] + 1 if head else 1
-                encrypted = cipher.encrypt(_json({'upstream_id': model.upstream_id, 'payload':model.payload}))
+                encrypted = cipher.encrypt(payload)
                 row = db.execute('INSERT INTO revisions(connection_id,resource,identity_hash,revision,payload,archive_id,payload_hash,acquisition_sequence) VALUES(?,?,?,?,?,?,?,?)', (connection.connection_id,context['resource'],identity,revision,encrypted,batch.archive_id,fingerprint,context['acquisition_sequence']))
                 revision_id = row.lastrowid
                 revisions.append(revision_id)
@@ -180,6 +187,24 @@ class OuraChannelStore:
             db.execute('INSERT INTO page_order VALUES(?,?,?)',(batch.archive_id,context['page_ordinal'],context['acquisition_sequence']))
             db.executemany('INSERT OR IGNORE INTO page_revisions VALUES(?,?)', ((batch.archive_id,r) for r in evidence_revisions))
             return page
+
+    def _page_receipt(self, db, connection, row, *, cipher=None):
+        if row['connection_id'] != connection.connection_id:
+            raise HealthError('OWNER_MISMATCH', 'Page belongs to a different connection')
+        if cipher is None:
+            cipher = self._scope(db, connection)
+        return self._decode(cipher, row['receipt'])['page']
+
+    def recover_pages(self, connection, commit_guard):
+        for evidence in self.archive.scan_evidence(connection):
+            if isinstance(evidence, HealthError):
+                yield evidence
+                continue
+            try:
+                self._ingest_evidence(connection, *evidence, commit_guard)
+            except HealthError as error:
+                yield error
+        self.reconcile_slices(connection, commit_guard=commit_guard)
 
     def _revision(self, row, connection, cipher):
         data = self._decode(cipher,row['payload'])
@@ -302,7 +327,7 @@ class OuraChannelStore:
                         integrated = min(integrated,pending_start)
             return {'floor':floor,'collected_through':collected,'integrated_through':integrated if integrated is not None and integrated > floor else None}
 
-    def reconcile_slices(self, connection):
+    def reconcile_slices(self, connection, *, commit_guard=nullcontext):
         """Rebuild terminal manifests offline after archive/page-commit interruption.
 
         Scope iteration and per-chain page IDs stay on disk. Receipt validation is
@@ -312,7 +337,7 @@ class OuraChannelStore:
         while True:
             terminal = None
             with tempfile.TemporaryFile(mode='w+t') as page_ids:
-                with self._db() as db:
+                with self._db(write=False) as db:
                     cipher = self._scope(db,connection)
                     scope = db.execute('SELECT MIN(scope_hash) FROM pages WHERE connection_id=? AND scope_hash>?',(connection.connection_id,after)).fetchone()[0]
                     if scope is None:
@@ -360,7 +385,8 @@ class OuraChannelStore:
                             page_ids.write(row['page_id']+'\n')
                 if terminal is not None:
                     page_ids.seek(0)
-                    self.complete_slice(connection,terminal['resource'],terminal['start'],terminal['end'],terminal['kind'],terminal['timezone'],(line.strip() for line in page_ids))
+                    with commit_guard():
+                        self.complete_slice(connection,terminal['resource'],terminal['start'],terminal['end'],terminal['kind'],terminal['timezone'],(line.strip() for line in page_ids))
                     completed += 1
 
     def coverage_entries(self, connection):

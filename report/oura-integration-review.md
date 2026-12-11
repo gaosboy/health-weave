@@ -11,7 +11,7 @@ Oura 的一次同步由前台命令或公共操作触发。Engine 按资源和�
 | CLI [`core/applications/cli/main.py`](../core/applications/cli/main.py#L61)、[`sync_output.py`](../core/applications/cli/sync_output.py) | `oura sync` 解析参数、选定目标账户与活跃连接、显示进度。通用 `sync --source oura` 共用账户和窗口处理。 |
 | 装配 [`core/bootstrap.py`](../core/bootstrap.py#L25)、[`core/adapters/plugins.py`](../core/adapters/plugins.py#L10) | 创建运行路径、keyring、归档和核心仓库，显式注册 `OuraLink` 与 `OuraIntegrator`，注入 Engine。每个启用渠道模型的 Link 必须恰有一个同源整合器，缺失、重复或接口不匹配在装配时失败。 |
 | 公共操作 [`core/toolchain/operations.py`](../core/toolchain/operations.py#L80)、[`core/engine/sync.py`](../core/engine/sync.py#L162) | `ops.sync.run()` 进入 `SyncService.run()`，按所选连接的 `channel_model` 能力路由到 `ChannelSyncService`。独立合成演示仍走 `ObservationMerge`。 |
-| Engine [`core/engine/channel_sync.py`](../core/engine/channel_sync.py#L222)、[`channel_integration.py`](../core/engine/channel_integration.py#L162)、[`storage/schema.py`](../core/engine/storage/schema.py#L44) | 编排计划、租约、页间整合和恢复。通用整合逻辑负责读取回执、调用规则、校验来源和输出、覆盖统一记录及确认待办。 |
+| Engine [`core/engine/channel_sync.py`](../core/engine/channel_sync.py#L325)、[`channel_integration.py`](../core/engine/channel_integration.py#L162)、[`storage/schema.py`](../core/engine/storage/schema.py#L44) | 编排计划、租约、页间整合和恢复。通用整合逻辑负责读取回执、调用规则、校验来源和输出、覆盖统一记录及确认待办。 |
 | Oura Link [`core/adapters/link/oura/`](../core/adapters/link/oura/) | `__init__.py` 提供授权、取令牌和采集入口；`oauth.py`、`store.py` 管授权协议和库；`collection.py` 管资源、切片、游标和重试；`transport.py` 执行有界同步 HTTPS；`channel_models.py`、`channel_store.py` 校验并保存完整渠道记录。加密文件由 [`ArchiveStore`](../core/infrastructure/archive.py#L40) 写入。 |
 | Oura 整合 [`core/adapters/integration/oura/`](../core/adapters/integration/oura/) | `__init__.py` 从资源名分发到 `sleep.py`、`activity.py`、`measurements.py`、`assessments.py`、`events.py`、`profile_devices.py`。`builder.py` 共用类型构造、字段状态、血缘、序列分块和预算校验。 |
 | 契约 [`core/language/channel.py`](../core/language/channel.py#L8)、[`integration.py`](../core/language/integration.py#L11)、[`health/entities.py`](../core/language/health/entities.py) | `ChannelRevision` 是已提交修订的输入，`IntegrationResult` 是完整输出，`Projection` 承载类型化统一实体数据。Engine 注入限 Owner 和连接的只读 `IntegrationContext`。 |
@@ -58,7 +58,7 @@ sequenceDiagram
 
 ### 调度与分页
 
-- `_plan()` 在运行开始捕获统一的最新时间，并按注册表顺序生成资源计划。省略 `items` 时选全部 19 项，显式选项会去重并按注册顺序执行。`range` 要求起止，`full` 要求历史起点且结束可省略，`incremental` 要求范围资源各有采集基线，从同窗口类型和时区下的 `collected_through` 回看默认 7 天，并受已有起点约束。范围计算采用 `[start, end)`；CLI 的日期结束值先加一天。默认的最新上界在日期模式为所选时区的次日，在时间模式为本次捕获的时刻。若计划中有日历日期资源，整次计划用日期输入，采样端点再按 IANA 时区换算边界。[计划源码](../core/engine/channel_sync.py#L100)
+- `_plan()` 在运行开始捕获统一的最新时间，并按注册表顺序生成资源计划。省略 `items` 时选全部 19 项，显式选项会去重并按注册顺序执行。`range` 要求起止，`full` 要求历史起点且结束可省略，`incremental` 要求范围资源各有采集基线，从同窗口类型和时区下的 `collected_through` 回看默认 7 天，并受已有起点约束。范围计算采用 `[start, end)`；CLI 的日期结束值先加一天。默认的最新上界在日期模式为所选时区的次日，在时间模式为本次捕获的时刻。若计划中有日历日期资源，整次计划用日期输入，采样端点再按 IANA 时区换算边界。[计划源码](../core/engine/channel_sync.py#L158)
 - `Collector.collect()` 先按资源切窗。日期资源默认最多 21 天，`heartrate` 和 `ring_battery_level` 默认一天，`personal_info` 和 `ring_configuration` 按当前快照各执行一条分页链。每页保持原过滤条件，再附游标。日期端点共用相邻切片的上界，保留平台实际返回的边界记录并按源身份去重。临时文件记当前页链，SQLite 索引查重复游标。空页带新有效游标时继续，空字符串游标或环路报错。终页校验通过后才登记切片。[采集源码](../core/adapters/link/oura/collection.py#L155) · [分页用例](../tests/test_oura_collection.py#L45)
 - 单页预算为 16 MiB，DNS 到正文共享 30 秒 deadline，每切片最多 10,000 页。GET 最多 3 次尝试，单资源累计退避最多 30 秒；429 和 5xx 优先采用平台等待提示，401 可触发一次刷新，403 返回资源拒绝。超时或超大页按日期最小一天、时间最小一分钟、深度最多 16 串行细分。Link 按 Owner 与连接取已绑定凭据，刷新前先持久化一次性尝试标记，轮换成功后提交新令牌对；结果不确定时要求重新授权。[传输](../core/adapters/link/oura/transport.py#L131) · [重试](../core/adapters/link/oura/collection.py#L97) · [刷新](../core/adapters/link/oura/__init__.py#L64)
 
@@ -88,7 +88,7 @@ sequenceDiagram
 | 渠道已提交，整合失败或核心已提交但尚未确认 | 前者重试待办；后者查已有核心回执并补确认。恢复可在平台令牌不可用时运行，原始归档和私有渠道库仍需要原密钥。 |
 | 只升级整合规则 | 显式调用 `integration.reintegrate`，按 Owner、连接和资源逐条读当前渠道头，复用同一覆盖事务。已经处理的同修订同版本跳过，因此改变输出的规则需要提高整合器版本。 |
 
-资源结果分别给出采集与整合状态。 `collected_through` 表示终页已验证且连续覆盖的采集边界，`integrated_through` 由相应修订的确认状态计算。即使较旧窗口曾整合完成，较新重叠页出现待办也会限制整合边界，快照没有历史覆盖。CLI 默认在 stderr 报告页码、重试、HTTP 状态、字节、耗时及渠道提交计数，stdout 给资源汇总；`--json` 输出结构化结果。收到条数按平台返回累加，可能包含重叠，与新增修订数、统一实体数含义不同。任务 `partial` 或 `failed` 返回非零退出码。[覆盖计算](../core/adapters/link/oura/channel_store.py#L273) · [恢复与状态](../core/engine/channel_sync.py#L261) · [运行说明](../docs/design/runtime.md)
+资源结果分别给出采集与整合状态。 `collected_through` 表示终页已验证且连续覆盖的采集边界，`integrated_through` 由相应修订的确认状态计算。即使较旧窗口曾整合完成，较新重叠页出现待办也会限制整合边界，快照没有历史覆盖。CLI 默认在 stderr 报告页码、重试、HTTP 状态、字节、耗时及渠道提交计数，stdout 给资源汇总；`--json` 输出结构化结果。收到条数按平台返回累加，可能包含重叠，与新增修订数、统一实体数含义不同。任务 `partial` 或 `failed` 返回非零退出码。[覆盖计算](../core/adapters/link/oura/channel_store.py#L298) · [恢复与状态](../core/engine/channel_sync.py#L238) · [运行说明](../docs/design/runtime.md)
 
 ## 5. 对照本轮决策与验证
 
@@ -105,6 +105,10 @@ sequenceDiagram
 
 ## 6. 发现的问题与改进建议
 
-1. **恢复任务可能误报中断，也可能漏掉确实中断的任务。** 用合成数据在 `reintegrate` 持有连接租约期间触发 `recover`，渠道恢复正确返回 `SYNC_RUNNING`，但通用恢复仍把这条正在运行的重整合任务标为 `failed / INTERRUPTED`，直到原任务正常结束才恢复为成功。另用两个合成渠道运行 `source='all'`，在建任务后中断，恢复成功后原任务仍是 `running`。该任务的 `connection_id` 为空，现有回收语句按单连接匹配。建议让渠道任务由同一套租约感知的逻辑回收，并为多连接任务记录可以独立恢复的执行状态。验收时覆盖单连接活跃重整合和多连接异常退出。[通用恢复](../core/engine/sync.py#L198) · [任务登记](../core/engine/channel_sync.py#L235) · [渠道恢复](../core/engine/channel_sync.py#L283)
-2. **资源结果会把采集失败误写为整合失败。** 用 HTTP 替身复现了第一页已写入统一库且完成确认、第二页返回 403 的情况。任务正确返回 `partial`，资源仅有采集错误，且待整合数为零，但 `integration_status` 仍是 `failed`。这会让 CLI 和 API 使用者误判已落库数据的状态。建议从实际整合结果计算该字段，并用资源覆盖字段表达未采齐的范围。至少区分已采数据已整合、存在整合待办或失败、尚无可整合数据三种情况。[资源状态计算](../core/engine/channel_sync.py#L261)
+以下三项为审阅基线 `ec15225` 上的发现。后续实现已修复，当前行为见[运行说明](../docs/design/runtime.md)。
+
+1. **恢复任务可能误报中断，也可能漏掉确实中断的任务。** 用合成数据在 `reintegrate` 持有连接租约期间触发 `recover`，渠道恢复正确返回 `SYNC_RUNNING`，但通用恢复仍把这条正在运行的重整合任务标为 `failed / INTERRUPTED`，直到原任务正常结束才恢复为成功。另用两个合成渠道运行 `source='all'`，在建任务后中断，恢复成功后原任务仍是 `running`。该任务的 `connection_id` 为空，现有回收语句按单连接匹配。建议让渠道任务由同一套租约感知的逻辑回收，并为多连接任务记录可以独立恢复的执行状态。验收时覆盖单连接活跃重整合和多连接异常退出。[通用恢复](../core/engine/sync.py#L198) · [任务登记](../core/engine/channel_sync.py#L105) · [渠道恢复](../core/engine/channel_sync.py#L362)
+2. **资源结果会把采集失败误写为整合失败。** 用 HTTP 替身复现了第一页已写入统一库且完成确认、第二页返回 403 的情况。任务正确返回 `partial`，资源仅有采集错误，且待整合数为零，但 `integration_status` 仍是 `failed`。这会让 CLI 和 API 使用者误判已落库数据的状态。建议从实际整合结果计算该字段，并用资源覆盖字段表达未采齐的范围。至少区分已采数据已整合、存在整合待办或失败、尚无可整合数据三种情况。[资源状态计算](../core/engine/channel_sync.py#L238)
 3. **渠道提交和恢复可减少重复解密与全局锁占用。** 对一份合成归档计数，正常采集时同一文件完整读取并解密两次，分别取响应正文和上下文。没有待整合数据的离线恢复仍执行三次，扫描先解密一次，随后渠道登记再重复两次。登记中的重复读取与模型解码在全局写锁内，已提交页也要走到模型校验之后才命中页回执。建议一次认证读取同时返回正文与上下文，在保持证据校验的前提下，先根据页回执识别已提交页。将可提前完成的模型校验移到锁外，锁内复核连接、Owner 和写入条件。性能验收应同时测每页解密次数、写锁持有时间及两个连接并行操作时的等待时间。[归档读取](../core/infrastructure/archive.py#L60) · [渠道登记](../core/adapters/link/oura/channel_store.py#L116) · [采集写锁边界](../core/adapters/link/oura/collection.py#L186)
+
+**修复复核。** 任务级租约保护活跃任务，离线恢复能辨别并结束中断的多连接任务。后续页采集失败时，已确认的整合仍显示成功。合成验证中，正常采集和离线恢复各对同一归档页解密一次，已登记页跳过重复的模型解码，篡改后的归档仍会报告完整性错误。回归同时验证了正常采集的模型校验位于全局写锁之外。[任务恢复回归](../tests/test_oura_sync.py) · [结果与归档回归](../tests/test_sync_progress.py)

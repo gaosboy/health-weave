@@ -127,8 +127,52 @@ class ProgressTests(unittest.TestCase):
         self.assertIn('OURA SYNC | FAILED', out)
         self.assertIn('OURA_RESOURCE_FORBIDDEN', out)
         self.assertIn('HTTP 403', err)
+        self.assertIn('NOT RUN', out)
         self.assertNotIn('Retrying', err)
         self.assertNotIn('private-response-body', out + err)
+
+    def test_collection_failure_preserves_success_of_committed_integration(self):
+        self.bind()
+        responses = iter([self.page([{'id': 'example', 'day': '2026-01-01'}], 'next'),
+                          RawResponse(403, {}, b'')])
+        self.link.transport = lambda *args, **kwargs: next(responses)
+        result = self.ops.sync.run(source='oura', start='2026-01-01', end='2026-01-02',
+                                   items=['daily_activity'])
+        self.assertEqual(result['status'], 'partial')
+        item, = result['items']
+        self.assertEqual((item['collection_status'], item['integration_status']), ('failed', 'succeeded'))
+        self.assertEqual(item['pending_projections'], 0)
+        self.assertEqual(len(self.ops.health.query(entity='daily_activity').records), 1)
+
+    def test_archived_page_is_authenticated_once_per_sync_or_recovery(self):
+        import fcntl
+        from core.adapters.link.oura.channel_store import decode_resource
+
+        self.bind()
+        self.link.transport = lambda *args, **kwargs: self.page([{'id': 'example', 'day': '2026-01-01'}])
+        archive = self.runtime.archive
+
+        def decode_without_writer_lock(*args):
+            with (self.runtime.paths.data / 'writer.lock').open('r+b') as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return decode_resource(*args)
+
+        with patch.object(archive, '_decode_full', wraps=archive._decode_full) as decode:
+            with patch('core.adapters.link.oura.channel_store.decode_resource', decode_without_writer_lock):
+                result = self.ops.sync.run(source='oura', start='2026-01-01', end='2026-01-02',
+                                           items=['daily_activity'])
+            self.assertEqual(result['status'], 'succeeded')
+            sync_reads = decode.call_count
+            decode.reset_mock()
+            with patch('core.adapters.link.oura.channel_store.decode_resource',
+                       side_effect=AssertionError('A committed page should reuse its receipt')):
+                recovery = self.ops.sync.recover()
+            self.assertEqual(recovery['status'], 'succeeded')
+            self.assertEqual(decode.call_count, 1)
+        self.assertEqual(sync_reads, 1)
+        path, = archive.evidence_paths(self.connection)
+        path.write_bytes(b'tampered synthetic ciphertext')
+        self.assertEqual(self.ops.sync.recover()['errors'][0]['code'], 'ARCHIVE_INVALID')
 
     def test_validation_error_is_readable_without_json(self):
         self.bind()

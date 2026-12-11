@@ -1,5 +1,5 @@
 """Channel-first sync orchestration. Platform protocols and stores remain in Link."""
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import date, datetime, timedelta, timezone as utc_timezone
 import fcntl
 import json
@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from .channel_integration import integrate, related
 from .service import encode
 from ..infrastructure.files import writer_lock
-from ..language.models import HealthError, HealthRecord, QueryResult, now, instant
+from ..language.models import HealthError, HealthRecord, QueryResult, now, instant, safe_id
 from ..language.progress import ProgressSink
 
 
@@ -82,20 +82,78 @@ class ChannelSyncService:
                     raise HealthError('CONNECTION_UNAVAILABLE', 'Connection is no longer active')
             yield
 
-    @contextmanager
     def lease(self, conn):
+        return self._lease(conn.connection_id)
+
+    @contextmanager
+    def _lease(self, name):
         directory = self.engine.paths.data / 'sync-locks'
         directory.mkdir(mode=0o700, exist_ok=True)
-        with (directory / conn.connection_id).open('a+b') as stream:
+        path = directory / safe_id(name)
+        with path.open('a+b') as stream:
             os.chmod(stream.name, 0o600)
             try:
                 fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise HealthError('SYNC_RUNNING', 'A synchronization is already running for this connection', retryable=True) from None
             try:
-                yield
+                yield path
             finally:
                 fcntl.flock(stream, fcntl.LOCK_UN)
+
+    @contextmanager
+    def _job(self, context, connections, kind, start=None, end=None):
+        operation_id = str(uuid.uuid4())
+        owner = connections[0].account_id
+        connection_id = connections[0].connection_id if len(connections) == 1 else None
+        with ExitStack() as stack:
+            path = None
+            try:
+                with writer_lock(self.engine.paths), self.engine.repository.connect() as db:
+                    # Cover startup and gaps between connection leases.
+                    path = stack.enter_context(self._lease('job-' + operation_id))
+                    db.execute('INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?,?)',
+                               (operation_id, context.actor_account_id, owner, connection_id,
+                                kind, start, end, 'running', None, now()))
+                yield operation_id
+            finally:
+                if path is not None:
+                    with writer_lock(self.engine.paths):
+                        path.unlink(missing_ok=True)
+
+    def _interrupt_jobs(self, owner, connection_id=None):
+        # Single-connection callers also hold the connection lease, covering
+        # jobs written before operation leases were introduced.
+        with writer_lock(self.engine.paths), self.engine.repository.connect() as db:
+            rows = db.execute("""SELECT operation_id FROM jobs
+                WHERE account_id=? AND connection_id IS ? AND status='running'
+                AND kind IN ('channel_sync','channel_reintegrate')""", (owner, connection_id))
+            for (operation_id,) in rows:
+                try:
+                    with self._lease('job-' + operation_id) as path:
+                        db.execute("""UPDATE jobs SET status='failed',error_code='INTERRUPTED'
+                            WHERE operation_id=?""", (operation_id,))
+                        path.unlink(missing_ok=True)
+                except HealthError as error:
+                    if error.code != 'SYNC_RUNNING':
+                        raise
+
+    def _recover_pages(self, conn, store):
+        recover = getattr(store, 'recover_pages', None)
+        if callable(recover):
+            yield from recover(conn, lambda: self.guard(conn))
+            return
+        for batch in self.engine.archive.scan(conn):
+            if isinstance(batch, HealthError):
+                yield batch
+                continue
+            try:
+                with self.guard(conn):
+                    store.ingest(conn, batch)
+            except HealthError as error:
+                yield error
+        with self.guard(conn):
+            store.reconcile_slices(conn)
 
     def _plan(self, conn, link, *, items, mode, start, end, overlap_days, timezone, captured):
         registry = resources(link)
@@ -162,16 +220,66 @@ class ChannelSyncService:
                 'INTEGRATION_FAILED', 'Unified integration failed; channel data retained', retryable=True)
             add_error(errors, {**error.to_dict(), 'resource': revision.resource,
                                'connection_id': conn.connection_id, 'stage': 'integration'})
-            return 0
+            return None
 
     def drain(self, conn):
         store = self.engine.links[conn.source].channel_store()
         after, applied, errors = self._after.get(conn.connection_id, 0), 0, []
+        settled = set()
         while pending := store.pending(conn, after=after, limit=1):
             revision = pending[0]
             after = self._after[conn.connection_id] = revision.revision_id
-            applied += self._attempt(conn, revision, store, errors)
-        return applied, errors
+            count = self._attempt(conn, revision, store, errors)
+            if count is not None:
+                applied += count
+                settled.add(revision.resource)
+        return applied, errors, settled
+
+    def _collect_resource(self, conn, link, plan, operation_id, progress, settled):
+        failures, received, pages, applied = [], 0, 0, 0
+        resource = plan['name']
+        details = {key: plan[key] for key in ('start', 'end', 'kind', 'timezone')}
+        progress.emit('resource_started', resource=resource, **details)
+        collection_status = 'succeeded'
+        try:
+            options = {'progress': progress} if link.describe().get('progress_events') else {}
+            for page in link.collect(conn, resource, plan['start'], plan['end'], plan['kind'],
+                                     plan['timezone'], operation_id, lambda: self.guard(conn), **options):
+                pages += 1
+                received += page.get('count', page.get('record_count', 0))
+                try:
+                    count, errors, confirmed = self.drain(conn)
+                except Exception as exc:
+                    error = exc if isinstance(exc, HealthError) else HealthError(
+                        'INTEGRATION_FAILED', 'Could not read pending channel work', retryable=True)
+                    add_error(failures, {**error.to_dict(), 'stage': 'integration', 'resource': resource})
+                else:
+                    applied += count
+                    settled.update(confirmed)
+                    extend_errors(failures, errors)
+        except Exception as exc:
+            collection_status = 'failed'
+            error = exc if isinstance(exc, HealthError) else HealthError(
+                'COLLECTION_FAILED', 'Source collection failed; durable progress retained', retryable=True)
+            failures.append({**error.to_dict(), 'stage': 'collection', 'resource': resource})
+
+        store = link.channel_store()
+        coverage = store.coverage(conn, resource, plan['kind'], plan['timezone'])
+        pending = store.pending_count(conn, resource=resource)
+        if pending:
+            integration_status = 'pending'
+        elif any(error.get('stage') == 'integration' for error in failures):
+            integration_status = 'failed'
+        elif collection_status == 'succeeded' or received or resource in settled:
+            integration_status = 'succeeded'
+        else:
+            integration_status = 'not_run'
+        progress.emit('resource_finished', resource=resource, received=received, pending=pending,
+                      collection_status=collection_status, integration_status=integration_status,
+                      error_code=failures[0]['code'] if failures else None, **details)
+        return applied, {**plan, **coverage, 'connection_id': conn.connection_id, 'pages': pages,
+                         'received': received, 'pending_projections': pending, 'errors': failures,
+                         'collection_status': collection_status, 'integration_status': integration_status}
 
     def related(self, context, account_id='self', **filters):
         with self.engine.repository.connect() as db:
@@ -189,35 +297,30 @@ class ChannelSyncService:
                                                      for c in connections) for item in items)):
             raise HealthError('INVALID_ITEMS', 'Choose a nonempty list of supported source resources')
         owner = connections[0].account_id
-        operation_id = str(uuid.uuid4())
-        with writer_lock(self.engine.paths), self.engine.repository.connect() as db:
-            db.execute('INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?,?)',
-                       (operation_id, context.actor_account_id, owner,
-                        connections[0].connection_id if len(connections) == 1 else None,
-                        'channel_reintegrate', None, None, 'running', None, now()))
-        errors, applied, examined = [], 0, 0
-        for conn in connections:
-            try:
-                with self.lease(conn):
-                    store = self.engine.links[conn.source].channel_store()
-                    after = 0
-                    while revisions := store.current(conn, after=after, limit=1, items=items):
-                        for revision in revisions:
-                            after = revision.revision_id
-                            examined += 1
-                            applied += self._attempt(conn, revision, store, errors)
-            except Exception as exc:
-                error = exc if isinstance(exc, HealthError) else HealthError(
-                    'REINTEGRATION_FAILED', 'Could not read current channel records', retryable=True)
-                add_error(errors, {**error.to_dict(), 'connection_id': conn.connection_id})
-        status = ('partial' if applied or examined > sum(e.get('count', 1) for e in errors)
-                  else 'failed') if errors else 'succeeded'
-        with writer_lock(self.engine.paths), self.engine.repository.connect() as db:
-            db.execute('UPDATE jobs SET status=?,error_code=? WHERE operation_id=?',
-                       (status, errors[0]['code'] if errors else None, operation_id))
-            db.execute('UPDATE accounts SET coverage_revision=coverage_revision+1 WHERE account_id=?', (owner,))
-        return {'operation_id': operation_id, 'account_id': owner, 'actor_account_id': context.actor_account_id,
-                'status': status, 'examined': examined, 'applied': applied, 'errors': errors}
+        with self._job(context, connections, 'channel_reintegrate') as operation_id:
+            errors, applied, examined = [], 0, 0
+            for conn in connections:
+                try:
+                    with self.lease(conn):
+                        store = self.engine.links[conn.source].channel_store()
+                        after = 0
+                        while revisions := store.current(conn, after=after, limit=1, items=items):
+                            for revision in revisions:
+                                after = revision.revision_id
+                                examined += 1
+                                applied += self._attempt(conn, revision, store, errors) or 0
+                except Exception as exc:
+                    error = exc if isinstance(exc, HealthError) else HealthError(
+                        'REINTEGRATION_FAILED', 'Could not read current channel records', retryable=True)
+                    add_error(errors, {**error.to_dict(), 'connection_id': conn.connection_id})
+            status = ('partial' if applied or examined > sum(e.get('count', 1) for e in errors)
+                      else 'failed') if errors else 'succeeded'
+            with writer_lock(self.engine.paths), self.engine.repository.connect() as db:
+                db.execute('UPDATE jobs SET status=?,error_code=? WHERE operation_id=?',
+                           (status, errors[0]['code'] if errors else None, operation_id))
+                db.execute('UPDATE accounts SET coverage_revision=coverage_revision+1 WHERE account_id=?', (owner,))
+            return {'operation_id': operation_id, 'account_id': owner, 'actor_account_id': context.actor_account_id,
+                    'status': status, 'examined': examined, 'applied': applied, 'errors': errors}
 
     def run(self, context, *, account_id='self', connection_id=None, source=None, start=None, end=None, mode='range', items=None, overlap_days=7, timezone='UTC', progress=None):
         progress = ProgressSink.wrap(progress)
@@ -229,61 +332,39 @@ class ChannelSyncService:
         captured = datetime.now(utc_timezone.utc)
         planned = [(conn, self._plan(conn, self.engine.links[conn.source], items=items, mode=mode, start=start, end=end,
                                      overlap_days=overlap_days, timezone=timezone, captured=captured)) for conn in connections]
-        operation_id = str(uuid.uuid4())
         owner = connections[0].account_id
-        with writer_lock(self.engine.paths), self.engine.repository.connect() as db:
-            db.execute('INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?,?)', (operation_id, context.actor_account_id, owner, connections[0].connection_id if len(connections) == 1 else None, 'channel_sync', start, end, 'running', None, now()))
-        results, errors, applied = [], [], 0
-        progress.emit('sync_started', total=sum(len(plans) for _, plans in planned))
-        for conn, plans in planned:
-            link, local_errors = self.engine.links[conn.source], []
-            try:
-                with self.lease(conn):
-                    count, failures = self.drain(conn)
-                    applied += count
-                    extend_errors(local_errors, failures)
-                    for plan in plans:
-                        failures, received, pages = [], 0, 0
-                        details = {key: plan[key] for key in ('start', 'end', 'kind', 'timezone')}
-                        progress.emit('resource_started', resource=plan['name'], **details)
-                        try:
-                            options = {'progress': progress} if link.describe().get('progress_events') else {}
-                            for page in link.collect(conn, plan['name'], plan['start'], plan['end'], plan['kind'], timezone, operation_id, lambda: self.guard(conn), **options):
-                                pages += 1
-                                received += page.get('count', page.get('record_count', 0))
-                                count, failed = self.drain(conn)
-                                applied += count
-                                extend_errors(failures, failed)
-                        except Exception as exc:
-                            error = exc if isinstance(exc, HealthError) else HealthError('COLLECTION_FAILED', 'Source collection failed; durable progress retained', retryable=True)
-                            failures.append({**error.to_dict(), 'stage': 'collection', 'resource': plan['name']})
-                        coverage = link.channel_store().coverage(conn, plan['name'], plan['kind'], timezone)
-                        pending_count = link.channel_store().pending_count(conn, resource=plan['name'])
-                        result = {**plan, **coverage, 'connection_id': conn.connection_id, 'pages': pages, 'received': received,
-                                  'pending_projections': pending_count, 'errors': failures,
-                                  'collection_status': 'failed' if any(e.get('stage') == 'collection' for e in failures) else 'succeeded',
-                                  'integration_status': 'pending' if pending_count else 'failed' if any(e.get('stage') == 'collection' for e in failures) else 'succeeded'}
-                        results.append(result)
-                        progress.emit('resource_finished', resource=plan['name'], received=received,
-                                      pending=pending_count, collection_status=result['collection_status'],
-                                      integration_status=result['integration_status'],
-                                      error_code=failures[0]['code'] if failures else None, **details)
+        with self._job(context, connections, 'channel_sync', start, end) as operation_id:
+            results, errors, applied = [], [], 0
+            progress.emit('sync_started', total=sum(len(plans) for _, plans in planned))
+            for conn, plans in planned:
+                link, local_errors = self.engine.links[conn.source], []
+                try:
+                    with self.lease(conn):
+                        count, failures, settled = self.drain(conn)
+                        applied += count
                         extend_errors(local_errors, failures)
-            except HealthError as error:
-                local_errors.append({**error.to_dict(), 'connection_id': conn.connection_id})
-            extend_errors(errors, local_errors)
-        useful = any(r['collection_status'] == 'succeeded' or r['pages'] or r['pending_projections'] for r in results)
-        status = 'partial' if errors and useful else 'failed' if errors else 'succeeded'
-        with writer_lock(self.engine.paths), self.engine.repository.connect() as db:
-            db.execute('UPDATE jobs SET status=?,error_code=? WHERE operation_id=?', (status, errors[0]['code'] if errors else None, operation_id))
-            db.execute('UPDATE accounts SET coverage_revision=coverage_revision+1 WHERE account_id=?', (owner,))
-        return {'operation_id': operation_id, 'actor_account_id': context.actor_account_id, 'account_id': owner,
-                'mode': mode, 'requested': {'start': start, 'end': end, 'timezone': timezone}, 'latest': captured.isoformat(), 'status': status, 'applied': applied, 'items': results, 'errors': errors}
+                        for plan in plans:
+                            count, result = self._collect_resource(conn, link, plan, operation_id, progress, settled)
+                            applied += count
+                            results.append(result)
+                            extend_errors(local_errors, result['errors'])
+                except HealthError as error:
+                    local_errors.append({**error.to_dict(), 'connection_id': conn.connection_id})
+                extend_errors(errors, local_errors)
+            useful = applied or any(r['collection_status'] == 'succeeded' or r['pages'] or r['pending_projections'] for r in results)
+            status = 'partial' if errors and useful else 'failed' if errors else 'succeeded'
+            with writer_lock(self.engine.paths), self.engine.repository.connect() as db:
+                db.execute('UPDATE jobs SET status=?,error_code=? WHERE operation_id=?', (status, errors[0]['code'] if errors else None, operation_id))
+                db.execute('UPDATE accounts SET coverage_revision=coverage_revision+1 WHERE account_id=?', (owner,))
+            return {'operation_id': operation_id, 'actor_account_id': context.actor_account_id, 'account_id': owner,
+                    'mode': mode, 'requested': {'start': start, 'end': end, 'timezone': timezone}, 'latest': captured.isoformat(), 'status': status, 'applied': applied, 'items': results, 'errors': errors}
 
     def recover(self, context, account_id='self'):
         applied, errors = 0, []
         connections = self.engine.connections(context, account_id)
-        owner = context.actor_account_id if account_id == 'self' else account_id
+        with self.engine.repository.connect() as db:
+            owner = self.engine.owner(db, context, account_id)
+        self._interrupt_jobs(owner)
         for conn in connections:
             link = self.engine.links.get(conn.source)
             if link is None or not link.describe().get('channel_model') or conn.status not in ('active', 'purging'):
@@ -293,19 +374,10 @@ class ChannelSyncService:
                 continue
             try:
                 with self.lease(conn):
-                    with self.guard(conn), self.engine.repository.connect() as db:
-                        db.execute("UPDATE jobs SET status='failed',error_code='INTERRUPTED' WHERE kind IN ('channel_sync','channel_reintegrate') AND connection_id=? AND status='running'", (conn.connection_id,))
-                    for batch in self.engine.archive.scan(conn):
-                        try:
-                            if isinstance(batch, HealthError):
-                                raise batch
-                            with self.guard(conn):
-                                link.channel_store().ingest(conn, batch)
-                        except HealthError as error:
-                            add_error(errors, error.to_dict())
-                    with self.guard(conn):
-                        link.channel_store().reconcile_slices(conn)
-                    count, failures = self.drain(conn)
+                    self._interrupt_jobs(owner, conn.connection_id)
+                    for error in self._recover_pages(conn, link.channel_store()):
+                        add_error(errors, error.to_dict())
+                    count, failures, _ = self.drain(conn)
                     applied += count
                     extend_errors(errors, failures)
             except HealthError as error:

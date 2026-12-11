@@ -77,7 +77,7 @@ class SyncConsole:
         elif event.phase == 'resource_finished':
             role = 'success' if event.collection_status == event.integration_status == 'succeeded' else 'warning'
             self.line(f'  Collection: {event.collection_status.upper()} | received {event.received:,} | '
-                      f'Integration: {event.integration_status.upper()} | pending {event.pending:,}', role=role)
+                      f'Integration: {event.integration_status.replace("_", " ").upper()} | pending {event.pending:,}', role=role)
             if event.error_code:
                 self.line(f'  Error: {event.error_code}', role='warning')
 
@@ -106,7 +106,7 @@ class SyncConsole:
         if items:
             self.line(stream=out)
             rows = [['Resource', 'Collection', 'Integration', 'Pages', 'Received', 'Pending']]
-            rows.extend([item['name'], item['collection_status'].upper(), item['integration_status'].upper(),
+            rows.extend([item['name'], item['collection_status'].upper(), item['integration_status'].replace('_', ' ').upper(),
                          f'{item["pages"]:,}', f'{item["received"]:,}', f'{item["pending_projections"]:,}'] for item in items)
             widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]
             for i, row in enumerate(rows):

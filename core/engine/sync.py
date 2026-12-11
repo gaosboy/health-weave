@@ -202,7 +202,8 @@ class SyncService:
             with self.engine.repository.connect() as db:
                 owner = self.engine.owner(db, context, account_id)
             with self.engine.repository.connect() as db:
-                db.execute("UPDATE jobs SET status='failed',error_code='INTERRUPTED' WHERE account_id=? AND status='running' AND kind!='channel_sync'", (owner,))
+                db.execute("""UPDATE jobs SET status='failed',error_code='INTERRUPTED'
+                    WHERE account_id=? AND status='running' AND kind NOT IN ('channel_sync','channel_reintegrate')""", (owner,))
             job = self._job(context, owner, None, 'recovery')
             applied, errors = 0, []
             for conn in self.engine.connections(context, owner):

@@ -193,6 +193,26 @@ class ChannelSyncTests(unittest.TestCase):
         self.assertEqual(result['status'], 'failed')
         self.assertEqual(self.ops.job('synthetic-running')['status'], 'running')
 
+    def test_recovery_keeps_live_reintegration_running(self):
+        self.assertEqual(self.sync()['status'], 'succeeded')
+        integrator = self.runtime.engine.integrators['oura']
+        original = integrator.integrate
+        integrator.version = '2'
+        observed = []
+
+        def integrate(revision, context):
+            with self.runtime.repository.connect() as db:
+                operation_id, = db.execute(
+                    "SELECT operation_id FROM jobs WHERE kind='channel_reintegrate'").fetchone()
+            recovery = self.ops.sync.recover(account_id=self.owner.account_id)
+            observed.append((self.ops.job(operation_id)['status'], recovery['errors'][0]['code']))
+            return original(revision, context)
+
+        with patch.object(integrator, 'integrate', integrate):
+            result = self.ops.integration.reintegrate(account_id=self.owner.account_id)
+        self.assertEqual(observed, [('running', 'SYNC_RUNNING')])
+        self.assertEqual(self.ops.job(result['operation_id'])['status'], 'succeeded')
+
 
 class ActualOuraPipelineTests(unittest.TestCase):
     def test_all_resources_use_channel_pipeline_and_offline_query(self):
@@ -409,6 +429,46 @@ class RecordAssociationTests(unittest.TestCase):
 
 
 class IntegratorRegistrationTests(unittest.TestCase):
+    def test_recovery_distinguishes_live_and_interrupted_multi_connection_tasks(self):
+        from core.adapters.integration.oura import OuraIntegrator
+
+        class PeerLink(ChannelLink):
+            source = 'peer'
+
+            def channel_store(self):
+                from types import SimpleNamespace
+                return SimpleNamespace(coverage=lambda *args: {}, reconcile_slices=lambda conn: None,
+                                       pending=lambda *args, **kwargs: [])
+
+        class PeerRule(OuraIntegrator):
+            source = 'peer'
+
+        with tempfile.TemporaryDirectory() as root:
+            runtime = bootstrap(root, key_store=Keys(), link_factories=(ChannelLink, PeerLink),
+                                integrator_factories=(OuraIntegrator, PeerRule))
+            owner = runtime.operations().accounts.create('Synthetic owner')
+            ops = runtime.operations(owner.account_id)
+            for source in ('oura', 'peer'):
+                ops.connections.connect(source)
+            observed = []
+
+            def interrupt(event):
+                if event.phase == 'sync_started':
+                    with runtime.repository.connect() as db:
+                        job = db.execute("SELECT operation_id FROM jobs WHERE kind='channel_sync'").fetchone()[0]
+                    ops.sync.recover()
+                    observed.append((job, ops.job(job)['status']))
+                    raise KeyboardInterrupt()
+
+            with self.assertRaises(KeyboardInterrupt):
+                ops.sync.run(source='all', start='2026-01-01', end='2026-01-02',
+                             items=['daily_activity'], progress=interrupt)
+            (job, while_live), = observed
+            self.assertEqual(while_live, 'running')
+            self.assertEqual(ops.sync.recover()['status'], 'succeeded')
+            row = ops.job(job)
+            self.assertEqual((row['status'], row['error_code']), ('failed', 'INTERRUPTED'))
+
     def test_peer_channel_keeps_identical_origin_separate_and_cannot_cross_connection(self):
         from dataclasses import replace
         from core.adapters.integration.oura import OuraIntegrator
