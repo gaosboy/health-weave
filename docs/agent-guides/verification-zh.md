@@ -25,18 +25,11 @@ python3 -m venv .venv
 
 合成演示复用账户/连接，产生三条静息心率（60、70、80 bpm），均值 70 bpm。检查返回的 HTML 报告和清单存在且可用，生成产物保持忽略。不得把真实授权或默认运行目录重置用作冒烟检查。
 
-平台快照变更还需运行：
-
-```sh
-.venv/bin/python -m json.tool docs/oura-api/openapi.json > /dev/null
-.venv/bin/python -m json.tool docs/whoop-api/openapi.json > /dev/null
-```
-
-同时验证本地引用和可用的 OpenAPI 语义。JSON 语法检查不等于 OpenAPI 有效性，WHOOP 缺少 `info.version` 的情况见[快照说明](../whoop-api/README.md)。
+修改平台规范快照时，对对应的规范文件执行 JSON 语法检查，并验证本地引用和可用的 OpenAPI 语义。在渠道资料中记录已知规范缺项。
 
 ## 按影响选择检查
 
-- 模型、Engine、同步及存储：账户范围、加密/缺密钥、映射失败、回滚、恢复、幂等、来源修订/删除、选源及组件替换。
+- 模型、Engine、同步及存储：账户范围、加密/缺密钥、映射失败、回滚、恢复、幂等、来源修订与删除、双向关联、覆盖更新和整合器替换。
 - 应用：固定分析快照、缓存/发布、CLI/API/Skill 行为及共享资源。
 - OAuth：平台替身、临时密钥/存储、回调/错误处理、端点/scope 配对及迁移/恢复行为。
 - 打包/安装变更：可编辑安装、依赖一致性、脱离源码执行 wheel、随包资源和消费 Skill 内容。使用外部临时目录，不在项目留下额外环境或构建残留。

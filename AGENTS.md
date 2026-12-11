@@ -4,7 +4,7 @@
 
 ## Project and current scope
 
-Health Weave is a local, multi-source health system for agents and families. The synthetic demo covers encrypted archives, Observation integration, queries, analysis, and HTML reports. Oura OAuth binding and serial channel-first health synchronization are implemented; WHOOP and Apple Health connectors are not implemented. Channel data is persisted completely before mapping into the unified model. Target designs do not imply implemented capabilities; consult [runtime capabilities](docs/design/runtime.md) when assessing support.
+Health Weave is a local, multi-source health system for agents and families. Source adapters bind accounts and collect data in serial pages. Each channel persists complete revisions before its integrator produces typed unified records. Public operations support unified queries, association lookup, and offline reintegration. The synthetic demo exercises archives, analysis, and local reporting. Check [runtime capabilities](docs/design/runtime.md) for implemented behavior.
 
 `Account` is the only system account model. `account_id` identifies the data owner; `actor_account_id` identifies the caller. Family members may maintain each other's data. `self` always means the caller; selecting another owner does not switch identity. All processing stays scoped to the target owner.
 
@@ -50,7 +50,7 @@ Start with this entry, choose the relevant guide below, then follow its focused 
 | --- | --- |
 | Develop a feature or change behavior | [Independent development and evaluation](docs/agent-guides/independent-evaluation.md) |
 | Change layers, models, account semantics, or extension contracts | [Architecture and contracts](docs/agent-guides/architecture.md) |
-| Implement or change Link, channel integrators, OAuth, sync, or platform specifications | [Source integration](docs/agent-guides/source-integration.md) · [Oura case](docs/agent-guides/oura-integration-case.md) |
+| Implement or change Link, channel integrators, OAuth, sync, or platform specifications | [Source integration](docs/agent-guides/source-integration.md) |
 | Change CLI/API/Skill operations, analyzers, reports, or consumer assets | [Applications and reports](docs/agent-guides/applications.md) |
 | Change storage, paths, encryption, recovery, purge, or local maintenance | [Runtime data and security](docs/agent-guides/runtime-data.md) |
 | Select and run checks, validate installation, demo, or documentation | [Verification](docs/agent-guides/verification.md) |

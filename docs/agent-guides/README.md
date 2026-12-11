@@ -8,8 +8,8 @@ Start at [AGENTS.md](../../AGENTS.md) ([Chinese](../../AGENTS-zh.md)). Load only
 | Assigned evaluation role, contracts, cases and verdicts | [Evaluation agent](evaluation-agent.md) | [Evaluation agent](evaluation-agent-zh.md) |
 | Assigned development role, implementation and repair | [Development agent](development-agent.md) | [Development agent](development-agent-zh.md) |
 | Layers, models, identity, extension assembly | [Architecture and contracts](architecture.md) | [Architecture and contracts](architecture-zh.md) |
-| Link/Merge, OAuth, mapping, sync, platform evidence | [Source integration](source-integration.md) | [Source integration](source-integration-zh.md) |
-| Reference case: platform binding and synchronization development | [Oura integration case](oura-integration-case.md) | [Oura integration case](oura-integration-case-zh.md) |
+| Link, channel integrators, authorization, sync, platform evidence | [Source integration](source-integration.md) | [Source integration](source-integration-zh.md) |
+| Reference case: platform binding and synchronization development | [Channel development case](oura-integration-case.md) | [Channel development case](oura-integration-case-zh.md) |
 | Public application operations, analysis, reports, shared assets | [Applications and reports](applications.md) | [Applications and reports](applications-zh.md) |
 | Runtime paths, persistence, protection, recovery, deletion | [Runtime data and security](runtime-data.md) | [Runtime data and security](runtime-data-zh.md) |
 | Environment, checks, tests, installation/demo validation | [Verification](verification.md) | [Verification](verification-zh.md) |

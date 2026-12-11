@@ -12,11 +12,13 @@ CLI 提示、菜单、进度、确认及错误统一使用英文，用户输入�
 
 CLI 参数、请求、任务及结果保持调用者与目标 Owner 分离。`self` 始终解析为调用者。JSON 的 `ok` 表示调用是否返回；同步任务另有 `succeeded` / `partial` / `failed` 状态及安全错误码。不得返回原始平台错误或携带凭据的 URL。
 
-Oura 临时回环回调服务与进程内 API 不同。授权 UI 使用公共授权操作；凭据边界见[来源接入](source-integration-zh.md)，交互流程见[绑定说明](../oura-api/binding.md)。
+本地授权回调监听器与进程内 API 各自承担独立职责。授权界面通过 ToolChain 调用公共授权操作，遵循[来源接入](source-integration-zh.md)的凭据边界。
+
+按渠道记录 ID 或统一记录 ID 查询关联时使用 `integration.related`，通过既有健康或设备查询读取类型化内容。规则升级后的离线重整合使用 `integration.reintegrate`。
 
 ## 同步显示
 
-`oura sync` 默认使用人类可读输出：串行逐请求进度写入 stderr，资源汇总写入 stdout。`--json` 保留结构化结果并关闭进度；通用 sync/API 仍输出 JSON。采集与整合独立显示，partial/failed 保持非零退出，Oura 同步中断返回 130。前景/背景色仅用于 TTY 流；存在 `NO_COLOR` 或 `TERM=dumb` 时禁用，重定向保持纯文本。
+同步的人类可读界面将请求进度写入 stderr，最终资源汇总写入 stdout。提供结构化模式的命令应保持 JSON 输出可解析。分别显示采集和整合状态，区分挂起、未运行和失败。部分成功和失败返回非零退出码，用户中断可返回 130。终端颜色仅用于支持颜色的 TTY，尊重 `NO_COLOR`、`TERM=dumb` 和输出重定向。
 
 通过 `ops.sync.run(progress=callback, ...)` 订阅 Language 的 `SyncProgress` 元信息。仅展示安全的资源、窗口、页码、尝试号、状态、大小、耗时和计数。不输出载荷、上游 ID、Token、请求 URL、游标或原始异常。Engine/Link 发出元信息，应用负责渲染。普通观察者/输出异常不得改变同步或触发重试；回调在写锁外执行。Link 通过 `describe()["progress_events"]` 声明支持可选 collect progress 关键字，保留旧适配器签名。
 

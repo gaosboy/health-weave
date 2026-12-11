@@ -2,35 +2,34 @@
 
 [中文](architecture-zh.md) · [Entry](../../AGENTS.md)
 
-Read for changes to layers, public types, account semantics, or component assembly.
+Read for layer boundaries, source layout, public types, account semantics, or component assembly.
 
-## Responsibilities
+## Source structure
 
-- `core/language/`: executable Python models, interfaces, units, and validation. Configuration holds ordinary typed parameters, not a custom rule language.
-- `core/engine/`: accounts, connections, sync, integration, queries, transactions, and recovery. Calls injected Links and channel integrators; does not manage global plugins or execute analyzers. `channel_sync.py` owns channel collection, projection integration, and recovery; the synthetic pipeline remains in `sync.py`.
-- `core/adapters/`: source and integration implementations. Each Link owns platform accounts, credentials, raw protocol, complete typed channel models and private persistence. Each channel integrator dispatches a committed revision to its domain rules. Adapters assemble their own extensions.
-- `core/toolchain/`: public operations through which application health reads and writes enter Engine.
-- `core/applications/`: CLI, API, Skill, analyzers, and reports. Applications assemble and execute analysis components.
-- `core/infrastructure/`: shared technical I/O, encryption, and key stores. Do not create placeholder subsystems.
-- `core/bootstrap.py`: `bootstrap()` performs dependency assembly only. It does not create accounts or discover plugins.
+| Path | Responsibility |
+| --- | --- |
+| `core/language/` | Executable models, units, validation, and component contracts. `channel.py` defines committed source revisions. `integration.py` defines the integrator entry point, result, and lookup context. `health/` defines unified entities. |
+| `core/engine/` | Accounts, connections, synchronization, queries, transactions, and recovery. `channel_sync.py` plans collection and orchestrates pending work, recovery, and offline reintegration. `channel_integration.py` owns association lookup and atomic updates. `storage/` defines the core database. `sync.py` also serves the independent synthetic Observation pipeline. |
+| `core/adapters/` | `link/` owns platform authorization, protocols, encrypted evidence and private channel storage. `integration/` contains one integrator per channel, with a standard entry point and domain rules. `merge/` serves the synthetic Observation pipeline. |
+| `core/toolchain/operations.py` | Caller-bound public operations for authorization, sync and recovery, unified health/device queries, integration, and data maintenance. |
+| `core/applications/` | `cli/`, `api/`, and `skill/` adapt requests to public operations. `commands.py` provides shared dispatch. `analyzers/`, `reports/`, and `common/output.py` handle analysis, rendering, and publication. |
+| `core/infrastructure/` | Shared I/O, encryption, key stores, file locking, callback handling, and output paths. |
+| `core/bootstrap.py` and `core/config.py` | Dependency assembly and runtime paths. Account initialization is an explicit public operation. |
 
-Adapters and applications explicitly assemble their own extensions in their respective `plugins.py`. Components declare `contract_version="1"` and a component version; assembly validates interfaces and identities. Engine receives assembled instances and does not discover, install, or load plugins. Components are trusted Python objects, not sandboxed code.
+Adapters and applications assemble their extensions in their respective `plugins.py`. Use trusted Python components with declared interface and component versions. Assembly validates required methods, identities, and the registration of exactly one integrator for each enabled channel model. Engine runs the supplied dependencies. Applications run analyzers and renderers.
 
-## Identity and health contracts
+## Identity and integration
 
-`Account` is the only account model. Owner and caller are roles of the same entity: `account_id` owns data; `actor_account_id` initiates an operation. `self` resolves to the caller even when maintaining another family member's data. Connections, tasks, queries, integration, replay, caches, and deletion must retain owner scope. Platform accounts remain private to Link.
+`Account` is the only account model. `account_id` identifies the data owner, and `actor_account_id` identifies the caller. `self` resolves to the caller. Keep connections, jobs, data, queries, caches, and cleanup scoped to the target owner.
 
-There are two persistent model families: Link-private channel models preserve complete platform structures and revisions; Language defines unified health/device entities and the committed `ChannelRevision` contract. Applications read unified data through ToolChain and do not expose channel payloads as a second public health API or read storage directly. Preserve field provenance, unit conversions, measurement methods, and selection reasons. Distinguish missing fields, explicit null, zero, pending/unscored values, insufficient authorization, and no data. Do not treat similarly named measurements or platform scores as interchangeable.
+Link persists complete channel data. Language defines the independent unified health and device model. Applications access unified records via ToolChain. Preserve source evidence, field states, measurement semantics, units, and conversion rules.
 
-Oura uses archive → channel transaction/outbox → channel integrator → unified records/associations/receipt transaction → outbox acknowledgment. Complete channel persistence precedes mapping, including fields without a unified interpretation. Collection and integration have independent contiguous progress by resource/window kind/timezone. Process resources, slices, pages and bounded mapping chunks serially; keep backlogs on disk.
+The channel sequence is archive → channel revisions and pending work → integrator → unified records, associations and receipt → acknowledge pending work. The framework maps a single committed channel record to its own typed outputs, each with one source. Stable record and child keys determine replacement and withdrawal. Collection and integration coverage are tracked separately.
 
-The unified types include profiles, sleep, workouts, daily activity, assessments, measurements, relationships, signals, and devices. WHOOP and Apple Health inform method/cycle/category/origin semantics and synthetic model tests; their connectors are not implemented. A unified record has exactly one channel record as its source. Stable source and child keys determine replacement and withdrawal.
+Version interface and schema changes explicitly. Unsupported persisted health schemas must fail with a clear error. Keep account, connection, and authorization state intact during an explicit health-data reset.
 
-The new model has no compatibility requirement with the old two-metric Observation model, legacy health state, or `fetch()/normalize()` path. Preserve Accounts, caller/default selection, Oura bindings and credentials; unsupported old health state must fail explicitly without automatic reset. The existing synthetic resting-heart-rate demo/analyzer remains a separate supported pipeline.
+## Focused references
 
-## Focused references and checks
-
-- Read [architecture](../design/architecture.md) for responsibility and compatibility changes; read [health model](../design/health-model.md) for entity, field, time, or unit changes.
-- Consult [runtime capabilities](../design/runtime.md) before claiming a target contract is implemented.
-- Update the [glossary](../glossary.md) for renamed layers, components, or core entities.
-- Select boundary, Language, and component tests using the [test index](../../tests/README.md). For sync or application behavior, also read the relevant task guide.
+- [Architecture design](../design/architecture.md) and [health model](../design/health-model.md) define the wider contracts and entity semantics.
+- [Source integration](source-integration.md) defines rule dispatch, identity, persistence, and recovery requirements.
+- Check [runtime capabilities](../design/runtime.md) against claims about implemented features. Update the [glossary](../glossary.md) when renaming layers, components, or entities.

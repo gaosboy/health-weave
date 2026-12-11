@@ -2,7 +2,7 @@
 
 [English](oura-integration-case.md) · [来源接入规则](source-integration-zh.md) · [AGENTS 入口](../../AGENTS-zh.md)
 
-以已完成的 Oura 绑定/同步实现，整理其他渠道可复用的开发项与验收要点。平台特定的协议、字段和兼容问题留在对应平台资料中，不纳入本用例。当前支持范围以[运行能力](../design/runtime.md)为准。
+以已完成的 Oura 绑定/同步实现，整理其他渠道可复用的开发项与验收要点。平台特定的协议、字段和兼容问题留在对应平台资料中，不纳入本用例。当前支持范围以[运行能力](../oura-api/runtime.md)为准。
 
 ## 绑定与授权
 
@@ -28,7 +28,7 @@
 | 事务、进度与恢复 | 核心投影/统一数据/回执提交后才确认渠道待办，不假定跨库原子性。采集与整合分别维护连续覆盖；利用回执幂等支持离线重放及中断提交恢复。使用连接级租约及短写锁，HTTP/退避不持有写锁。 |
 | 查询、CLI 与可观测性 | 通过 ToolChain 暴露有账户作用域的操作。逐请求展示窗口、页码、尝试、状态、条数、大小及耗时，结束后按资源汇总，采集与整合分开展示。保留脚本用结构化输出、明确退出码和无颜色降级；普通显示/观察者异常不影响同步。 |
 
-实现入口：[资源采集器](../../core/adapters/link/oura/collection.py)、[渠道模型](../../core/adapters/link/oura/channel_models.py)、[渠道存储](../../core/adapters/link/oura/channel_store.py)、[渠道整合器](../../core/adapters/integration/oura/__init__.py)、[Engine 编排](../../core/engine/channel_sync.py)、[公共操作](../../core/toolchain/operations.py)。字段覆盖说明可参考[映射清单](../oura-api/mapping.md)。
+实现入口：[资源采集器](../../core/adapters/link/oura/collection.py)、[渠道模型](../../core/adapters/link/oura/channel_models.py)、[渠道存储](../../core/adapters/link/oura/channel_store.py)、[渠道整合器](../../core/adapters/integration/oura/__init__.py)、[Engine 编排](../../core/engine/channel_sync.py)、[关联与提交](../../core/engine/channel_integration.py)、[公共操作](../../core/toolchain/operations.py)。字段覆盖说明可参考[映射清单](../oura-api/mapping.md)。
 
 ## 验证与交付
 

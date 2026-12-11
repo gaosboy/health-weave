@@ -1,6 +1,6 @@
 # Oura 绑定与授权库
 
-本文保留最初账号关联实现的流程。当前支持一次性令牌刷新，且绑定完全省略 scope 参数，由用户在 Oura 页面自主选择可用权限；`--items` 仅用于同步。新会话 `requested_scopes` 为空字符串，`scope_request_mode=user_choice`，实际 `granted_scopes` 单独保留。同步行为见[运行能力](../design/runtime.md)。尚未实现已绑定应用的 Secret 轮换、换绑、解除关联、远端撤销或完整授权删除。平台真实授权需另行用户许可；开发验证只使用替身。
+本文保留最初账号关联实现的流程。当前支持一次性令牌刷新，且绑定完全省略 scope 参数，由用户在 Oura 页面自主选择可用权限；`--items` 仅用于同步。新会话 `requested_scopes` 为空字符串，`scope_request_mode=user_choice`，实际 `granted_scopes` 单独保留。同步行为见[运行能力](runtime.md)。尚未实现已绑定应用的 Secret 轮换、换绑、解除关联、远端撤销或完整授权删除。平台真实授权需另行用户许可；开发验证只使用替身。
 
 ## 命令与账户
 

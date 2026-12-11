@@ -12,11 +12,13 @@ Use English for CLI prompts, menus, progress, confirmations, and errors. Preserv
 
 Keep caller and target owner separate in CLI arguments, requests, tasks, and results. `self` always resolves to the caller. A JSON `ok` value describes whether the call returned; sync jobs additionally have `succeeded` / `partial` / `failed` status and safe error codes. Never return raw platform errors or credential-bearing URLs.
 
-Oura's temporary loopback callback server is distinct from the in-process API. Authorization UI uses public authorization operations; see [source integration](source-integration.md) for credential boundaries and [binding details](../oura-api/binding.md) for the interaction flow.
+The local authorization callback listener serves a separate purpose from the in-process API. Authorization interfaces use ToolChain and follow the credential boundaries in [source integration](source-integration.md).
+
+Use `integration.related` to find associations by channel record ID or unified record ID. Read typed data through the health or device queries. Use `integration.reintegrate` for offline integration after a rule upgrade.
 
 ## Synchronization display
 
-`oura sync` defaults to human output: serial per-request progress on stderr and resource summary on stdout. `--json` preserves the structured result and suppresses progress; generic sync/API output remains JSON. Show collection and integration independently, keep partial/failed exits nonzero, and use exit 130 for interrupted Oura sync. Use foreground/background color only for TTY streams unless `NO_COLOR` is present or `TERM=dumb`; redirected output is plain text.
+Human-readable sync interfaces send request progress to stderr and the final resource summary to stdout. Structured modes keep stdout parseable as JSON. Show collection and integration separately, including pending, not-run, and failed states. Use nonzero exits for partial and failed runs, and exit 130 for interruption where supported. Limit color to suitable TTYs and honor `NO_COLOR`, `TERM=dumb`, and redirection.
 
 Subscribe through `ops.sync.run(progress=callback, ...)` using Language `SyncProgress` metadata. Display only safe resource/window/page/attempt/status/size/time/count fields. Do not print payloads, upstream IDs, tokens, request URLs, cursors, or raw exceptions. Engine/Link emit metadata; application code renders it. Ordinary observer/output failures must not alter synchronization or retry a request; callbacks run outside write locks. Link adapters opt into the optional collect progress keyword with `describe()["progress_events"]`; preserve older adapter signatures.
 

@@ -4,7 +4,7 @@
 
 ## 项目与当前范围
 
-Health Weave 是面向智能体和家庭的本地多数据源健康系统。合成演示贯通加密归档、Observation 整合、查询、分析和 HTML 报告。已实现 Oura OAuth 绑定与串行渠道优先健康同步；WHOOP 和 Apple Health 连接器尚未实现。完整渠道数据先持久化，再映射到统一模型。目标设计不代表已实现能力；判断支持范围时查阅[运行能力](docs/design/runtime.md)。
+Health Weave 是面向智能体和家庭的本地多数据源健康系统。接入适配器负责账户绑定和串行分页采集，各渠道先持久化完整修订，再由本渠道整合器生成类型化统一记录。公共操作支持统一查询、关联查询和离线重整合。合成演示验证归档、分析和本地报告。已实现能力见[运行能力](docs/design/runtime.md)。
 
 `Account` 是唯一系统账户模型。`account_id` 表示数据 Owner，`actor_account_id` 表示调用者。家庭成员可相互维护数据。`self` 始终指调用者，选择其他 Owner 不切换身份。所有处理限定目标 Owner。
 
@@ -50,7 +50,7 @@ Health Weave 是面向智能体和家庭的本地多数据源健康系统。合�
 | --- | --- |
 | 开发功能或改变行为 | [独立开发与评估](docs/agent-guides/independent-evaluation-zh.md) |
 | 修改分层、模型、账户语义或扩展契约 | [架构与契约](docs/agent-guides/architecture-zh.md) |
-| 实现或修改 Link、渠道整合器、OAuth、同步或平台规范 | [来源接入](docs/agent-guides/source-integration-zh.md) · [Oura 用例](docs/agent-guides/oura-integration-case-zh.md) |
+| 实现或修改 Link、渠道整合器、OAuth、同步或平台规范 | [来源接入](docs/agent-guides/source-integration-zh.md) |
 | 修改 CLI/API/Skill 操作、分析器、报告或使用资源 | [应用与报告](docs/agent-guides/applications-zh.md) |
 | 修改存储、路径、加密、恢复、purge 或本地维护 | [运行数据与安全](docs/agent-guides/runtime-data-zh.md) |
 | 选择并执行检查，验证安装、演示或文档 | [验证](docs/agent-guides/verification-zh.md) |

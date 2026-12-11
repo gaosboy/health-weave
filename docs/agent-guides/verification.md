@@ -25,18 +25,11 @@ For implementation changes, run the relevant tests and the full suite before del
 
 The synthetic demo reuses its accounts/connection and reports three resting-heart-rate values (60, 70, 80 bpm) with a mean of 70 bpm. Check that the returned HTML report and manifest exist and are usable; generated products remain ignored. Never use real authorization or a default-runtime reset as a smoke check.
 
-For platform snapshot changes, also run:
-
-```sh
-.venv/bin/python -m json.tool docs/oura-api/openapi.json > /dev/null
-.venv/bin/python -m json.tool docs/whoop-api/openapi.json > /dev/null
-```
-
-Validate local references and available OpenAPI semantics too. JSON syntax checks alone do not establish OpenAPI validity; WHOOP's missing `info.version` is documented in its [snapshot notes](../whoop-api/README.md).
+For platform snapshot changes, check the modified specification for valid JSON, local references, and available OpenAPI semantics. Record known specification gaps with the channel references.
 
 ## Choose checks by impact
 
-- Models, Engine, sync, and storage: account scope, encryption/missing keys, mapping failure, rollback, recovery, idempotency, source revisions/deletion, selection, and component replacement.
+- Models, Engine, sync, and storage: account scope, encryption/missing keys, mapping failure, rollback, recovery, idempotency, source revisions and deletion, bidirectional associations, overwrite, and integrator replacement.
 - Applications: fixed analysis snapshots, cache/publication, CLI/API/Skill behavior, and shared assets.
 - OAuth: platform doubles, temporary keys/stores, callback/error handling, endpoint/scope pairing, and migration/recovery behavior.
 - Packaging/install changes: editable installation, dependency consistency, wheel execution outside source, packaged resources, and consumer Skill contents. Use disposable external directories; do not leave extra environments or build residue in the project.

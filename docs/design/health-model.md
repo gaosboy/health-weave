@@ -1,6 +1,6 @@
 # 统一健康数据模型与整合规则
 
-状态：渠道与统一模型的设计约束。配合[分层架构](architecture.md)及[已批准 Oura 同步方案](../superpowers/specs/2026-12-09-oura-sync-design.md)阅读；实际已实现类型和限制见[运行能力](runtime.md)。Oura 负责本轮接入；WHOOP、Apple Health 仅提供模型设计输入，连接器尚未实现。模糊匹配、人工整合及高级策略是后续目标。
+状态为渠道与统一模型的设计约束。分层与持久化边界见[架构](architecture.md)，已实现类型及限制见[运行能力](runtime.md)。
 
 本文用词统一遵照[项目名词表](../glossary.md)；实体及字段的可执行定义仍由 Language 提供，流程与存储边界以[架构设计](architecture.md)为准。
 
@@ -8,7 +8,7 @@
 
 “统一”指业务字段、语义、验证和查询契约统一，不要求睡眠、运动、采样、评估都塞进一条大记录，也不要求把含义不同的两个评分改成一个数字。
 
-Language 通过运行时导入的 Python 模型、接口和验证函数定义健康实体与基础类型；各渠道整合器将单条渠道记录转换为这些类型，Engine 保存统一记录和来源关联。上层只查询统一活数据，不出现 `OuraSleep`、`WhoopSleep` 两种上层业务实体，也不解析平台原始 JSON。
+Language 通过运行时导入的 Python 模型、接口和验证函数定义健康实体与基础类型；各渠道整合器将单条渠道记录转换为这些类型，Engine 保存统一记录和来源关联。上层通过统一查询消费公共实体。平台原始数据保留在渠道模型与归档。
 
 系统持久化两类业务模型：每个 Link 私有的完整渠道模型，以及 Language 定义、供应用读取的统一模型。渠道模型保存原始字段名、数值、单位、嵌套结构、对象关系、未知枚举和私有扩展，不以当前 mapper 能力裁剪字段。原始加密归档另作为准确字节及获取上下文的证据，不能替代渠道模型；授权 schema 仍是 Link 私有控制状态。
 
@@ -30,11 +30,11 @@ Language 通过运行时导入的 Python 模型、接口和验证函数定义健
 | --- | --- | --- |
 | `HealthProfile` | 用户账户关联的健康资料快照，不另建账户身份 | 有效区间、身高、已报告的年龄/生理性别；不从年龄反推生日 |
 | `SleepEpisode` | 一段睡眠，包含主睡眠和小睡 | 开始/结束、在床时长、睡眠时长、各阶段时长、睡眠类型 |
-| `SleepAssessment` | 对睡眠的评估；关联 episode 或来源定义的日期 | 睡眠效率、Oura 睡眠分数、WHOOP sleep performance/consistency 等 |
+| `SleepAssessment` | 对睡眠的评估；关联 episode 或来源定义的日期 | 睡眠效率及来源定义的评估分数 |
 | `WorkoutSession` | 一次训练 | 起止时间、统一运动类型、距离、能量、平均/最大心率、心率区间 |
 | `DailyActivity` | 来源语义明确的自然日活动汇总 | 步数、活动能量、总能量、中/高强度时长 |
-| `PhysiologicalCycle` | 不一定等于自然日的生理周期 | 起止时间、是否结束、关联睡眠、WHOOP strain |
-| `RecoveryAssessment` | 自然日或生理周期的恢复评估 | 关联周期/睡眠、Oura readiness、WHOOP recovery、评估状态 |
+| `PhysiologicalCycle` | 不一定等于自然日的生理周期 | 起止时间、是否结束、关联睡眠、周期负荷 |
+| `RecoveryAssessment` | 自然日或生理周期的恢复评估 | 关联周期/睡眠、来源定义的恢复分数及评估状态 |
 | `Observation` | 有测量语义的标量；点值或时间区间统计 | 心率、HRV、SpO₂、呼吸率、皮温、体温偏差、体重、VO₂max、心血管年龄 |
 | `SignalSeries` | 明确采样方法和时间轴的序列元信息 | 指标、采样间隔/不规则时间戳、样本数、有效区间 |
 | `SignalSample` | 序列中的数值/分类采样 | 时间、值、单位、质量；睡眠阶段也可作为分类序列 |
@@ -46,32 +46,27 @@ Language 通过运行时导入的 Python 模型、接口和验证函数定义健
 
 设备电量、设备配置、连接状态、授权与同步任务不伪装成身体健康指标。Language 可分别定义 `DeviceSnapshot`、`DeviceObservation` 和运行契约，它们仍只有公共定义；平台私有未知配置完整保留在渠道模型及归档。
 
-Oura 全部 19 个普通 usercollection 资源必须先完整进入渠道模型，再明确分类为“映射到统一实体 / 渠道已保存但统一解释暂不支持 / 非健康元数据”。完整采集不等于每个字段都有统一对应，也不承诺平台未返回或未授权的数据。WHOOP 和 Apple Health 的未来接入另行实现，不承诺公开接口未提供的连续信号或设备能力。
+注册资源的完整响应先进入渠道模型。字段清单区分已映射字段、只保留在渠道的字段和运行元数据。
 
 ## 3. 每个实体的公共信封
 
 ```text
 HealthRecord<T>
-  entity_id: UUID                  # 统一活数据的稳定标识，不等于平台 ID
-  account_id: UUID                  # 数据 Owner 的用户账户 ID；不是本次发起账户
+  entity_id: str                   # 统一活数据的稳定标识
+  account_id: str                  # 数据所属账户 ID
   entity_type: str
   schema_version: str
-  revision: int                    # 统一活数据本身的修订
-  lifecycle: active | deleted
-  event_start_at: UTC datetime?     # 来源事件发生时间，不是抓取时间
-  event_end_at: UTC datetime?
-  reporting_date: date?             # 仅用于日期实体或明确的日期归属策略
-  timezone_name: str?               # 仅在来源确实提供或账户策略明确指定时填写
-  utc_offset_seconds: int?          # 不能从偏移量推断 IANA 时区
+  revision: int                    # 统一活数据的修订
+  start: ISO timestamp?           # 规范化后的 UTC 事件开始时间
+  end: ISO timestamp?
+  reporting_date: ISO date?
   processing_state: complete | provisional | pending | unscorable
   payload: T                       # Language 中的强类型实体
   field_states: map<FieldPath, FieldState>
-  provenance: map<FieldPath, FieldLineage>
-  integration_policy_version: str
-  updated_at: UTC datetime
+  provenance: source evidence and field lineage
 ```
 
-内部来源关联保存每一来源的原始日期、偏移与平台标识，统一记录本身不能用其中一个值覆盖掉其他来源差异。日历实体的 `date` 是该实体的主键维度之一；跨日事件的日期归属通过显式报告策略计算。
+原始日期和时间偏移保存在来源证据中。报告日期用于展示和筛选，统一记录身份由来源记录 ID 和稳定子键确定。渠道整合器及规则版本记录在血缘中，撤回状态由关联查询提供。
 
 同一统一字段在 API、报告、导出和缓存中保持一致含义。存储列和派生物化视图是投影，不再人工定义另一份业务字段字典。
 
@@ -87,25 +82,7 @@ HealthRecord<T>
 
 ### 4.2 平台特有语义使用类型化字段或原生评分
 
-常见且语义稳定的平台特有字段进入统一实体；评分用带 `system`、`name`、原生范围及状态的 `Score` 表达，避免把不同平台算法混成一个数字。下列是语义示例，具体字段以可执行类型为准：
-
-```text
-SleepAssessment
-  sleep_efficiency_ratio: number?
-  oura_sleep_score: number?
-  whoop_sleep_performance_ratio: number?
-  whoop_sleep_consistency_ratio: number?
-
-RecoveryAssessment
-  oura_readiness_score: number?
-  whoop_recovery_score: number?
-  whoop_user_calibrating: bool?
-
-PhysiologicalCycle
-  whoop_strain_score: number?
-```
-
-未接对应平台、未授权或上游暂未产出时允许为空。Oura readiness 与 WHOOP recovery 保留原生评分语义，不能因同为 0–100 就互相替代或求平均。来源前缀表达指标算法的特有性质，不表示这是一份平台私有的上层模型。
+常见且语义稳定的扩展可进入统一实体。评分使用包含 `system`、`name`、范围和状态的 `Score`，以区分不同评估方法。未接入、未授权或上游暂无结果时，可空字段按相应状态表示。相同评分范围不能作为互换或求平均的依据。
 
 ### 4.3 个性化扩展也必须受定义管理
 
@@ -134,28 +111,15 @@ PhysiologicalCycle
 
 渠道模型记录所有已知及未知嵌套字段的“出现 / 缺失 / 显式 null”，数组内显式 null 与 0 也分别保留。稀疏增量中的缺失不清空已有值；权威完整快照、删除与显式 null 按资源契约处理。重放必须从完整基线和后续 patch 重建来源当前状态，不能只读最后一个不完整响应。
 
-## 5. Oura / WHOOP / Apple Health 语义边界
+## 5. 跨渠道测量语义
 
-下表用于冻结首期映射语义，不代表平台所有字段已经完成映射。各资源完整映射清单作为适配器交付物，覆盖已知字段与未知字段的渠道保存及统一解释状态。WHOOP/Apple 示例是模型测试依据，不代表连接器实现。
+各渠道的资源映射清单记录字段名称、单位、时间、转换依据及数据保留范围。统一层按以下规则表达相同概念：
 
-| 统一概念 | Oura | WHOOP v2 | 处理规则 |
-| --- | --- | --- | --- |
-| 睡眠区间 | `bedtime_start/end` | `start/end` | 转 UTC；保留来源偏移 |
-| 在床时长 | `time_in_bed` | `stage_summary.total_in_bed_time_milli` | WHOOP 毫秒除以 1000；秒值允许小数，不截断 |
-| 深睡时长 | `deep_sleep_duration` | `total_slow_wave_sleep_time_milli` | 统一秒数；保留平台阶段识别方法 |
-| 总睡眠时长 | `total_sleep_duration` | 有效的 light/slow-wave/REM 阶段时长 | WHOOP 由完整阶段之和计算；缺阶段或未评分时不伪造值，并记录派生公式 |
-| 睡眠评分 | daily sleep 的 `score` | sleep performance / consistency | 不同评估分别入可空字段，不强行合成一个 sleep score |
-| HRV | sleep 的 `average_hrv` | recovery 的 `hrv_rmssd_milli` | 通用指标保留方法与上下文；未确认 Oura 测量方法时不能当作与 WHOOP RMSSD 可直接互换 |
-| 体温 | readiness 的 `temperature_deviation` | recovery 的 `skin_temp_celsius` | 分别是偏差与绝对皮温，使用不同 metric_id |
-| 训练能量 | workout 的 `calories`，kcal | workout 的 `kilojoule` | WHOOP 除以 4.184；不能与日总能量混合 |
-| 时间粒度 | `day` 日汇总与独立事件 | cycle 及关联 sleep/recovery | 保留 `PhysiologicalCycle`，不强改成自然日 |
-| 评分状态 | 依据字段/资源语义 | `SCORED/PENDING_SCORE/UNSCORABLE` | 映射为统一 processing_state，pending 进入后续刷新 |
-
-来源依据：Oura 的字段与单位参照仓库 `docs/oura-api/openapi.json` 和[官方 v2](https://cloud.ouraring.com/v2/docs)。WHOOP 参照 [Sleep](https://developer.whoop.com/docs/developing/user-data/sleep/)、[Recovery](https://developer.whoop.com/docs/developing/user-data/recovery/)、[Workout](https://developer.whoop.com/docs/developing/user-data/workout/)、[Cycle](https://developer.whoop.com/docs/developing/user-data/cycle/)。这些差异说明为何不能做纯字段改名映射。
-
-Apple Health 的未来接入保留 HealthKit source revision、device、原生产生应用、外部/sync ID、category 和 correlation。HRV SDNN 与 WHOOP RMSSD、Oura 未确认方法分别标识；在床区间可以覆盖睡眠阶段，不能相加为总睡眠。WHOOP 未结束 cycle 允许缺 end，cycle 能量/步数不能标成自然日汇总；Oura 温度偏差允许负值，与绝对皮温分属不同指标。Apple 导入的 Oura/WHOOP 副本保留为独立统一记录。可靠的原始身份可支持分析阶段识别重复证据。
-
-时间范围 API 统一为区间语义 `[start, end)`；日期命令行中的结束日期可按用户习惯包含当日，由 applications/cli 转换为 Language 定义的明确 `DateRange` 后交给 ToolChain。按某个时区生成自然日视图时必须传入/固定该策略；不能把 WHOOP cycle strain 相加当成日 strain。
+- 时间区间统一为带时区的 UTC，保留来源偏移和报告日期。日期范围公共接口采用 `[start, end)`。日视图须给出明确的时区策略。
+- 睡眠在床时长、总睡眠时长和各阶段分别建模。阶段累计只在区间互斥且字段齐备时进行，记录换算或派生公式。
+- 体温绝对值与偏差使用不同指标。HRV 的 SDNN、RMSSD 与未知方法分开。点值、区间统计与累积值各有不同聚合语义。
+- 训练能量、日汇总和生理周期汇总有独立上下文。未结束的周期允许缺少结束时间。原生分数及采样方法分别保留。
+- 保留设备和原生产生身份供追溯。不同渠道的副本在统一层各自保有记录。可在分析阶段以已验证的原始身份识别重复证据。
 
 ## 6. 统一活数据的整合过程
 
@@ -180,7 +144,7 @@ Apple Health 的未来接入保留 HealthKit source revision、device、原生�
 
 ## 7. 逻辑存储与上层读取
 
-Oura 的私有健康库位于 `data/providers/oura/health.sqlite3`，与 `auth.sqlite3` 分离。它保存渠道当前头、加密不可变修订、页回执、页序、冲突记录、切片覆盖及映射待办；授权不存放在健康表中。完整平台 payload、上游标识及游标上下文加密，最小 Owner/连接/资源索引、哈希、序号和范围可为明文。
+各渠道私有健康库与授权库分离。它保存渠道当前头、加密不可变修订、页回执、页序、冲突记录、切片覆盖及映射待办；授权不存放在健康表中。完整平台 payload、上游标识及游标上下文加密，最小 Owner/连接/资源索引、哈希、序号和范围可为明文。
 
 统一核心库以 `channel_records` 保存已整合的来源头，以 `unified_records` 保存带关联索引的统一输出，以 `channel_integration_receipts` 保存版本处理回执。统一输出的所属账户、渠道记录 ID 和子键构成唯一键。归档原文留在原始归档和私有渠道库。
 

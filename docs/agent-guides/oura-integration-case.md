@@ -2,7 +2,7 @@
 
 [中文](oura-integration-case-zh.md) · [Source integration rules](source-integration.md) · [AGENTS entry](../../AGENTS.md)
 
-Use the completed Oura binding/sync implementation as a development checklist for another connector. This case covers reusable work items and acceptance criteria; platform-specific protocols, fields and compatibility issues belong in the platform references. Check [runtime capabilities](../design/runtime.md) before assuming a feature is supported.
+Use the completed Oura binding/sync implementation as a development checklist for another connector. This case covers reusable work items and acceptance criteria; platform-specific protocols, fields and compatibility issues belong in the platform references. Check [runtime capabilities](../oura-api/runtime.md) before assuming a feature is supported.
 
 ## Binding and authorization
 
@@ -28,7 +28,7 @@ Implementation entry points: [authorization contracts](../../core/language/inter
 | Transactions, progress and recovery | Commit unified projections/data/receipts before acknowledging channel work; do not assume cross-database atomicity. Track contiguous collection and integration independently. Use receipts for offline replay and interrupted-commit recovery. Use connection leases and short write locks; never hold write locks across HTTP/backoff. |
 | Query, CLI and observability | Expose scoped operations through ToolChain. Show per-request window/page/attempt/status/count/size/time metadata and a resource summary, with separate collection/integration results. Retain structured output for scripts, meaningful exits and plain text when color is unavailable. Ordinary display/observer failures must not change synchronization. |
 
-Implementation entry points: [resource collector](../../core/adapters/link/oura/collection.py), [channel models](../../core/adapters/link/oura/channel_models.py), [channel store](../../core/adapters/link/oura/channel_store.py), [channel integrator](../../core/adapters/integration/oura/__init__.py), [Engine orchestration](../../core/engine/channel_sync.py), [public operations](../../core/toolchain/operations.py). The [mapping inventory](../oura-api/mapping.md) illustrates field-coverage documentation.
+Implementation entry points: [resource collector](../../core/adapters/link/oura/collection.py), [channel models](../../core/adapters/link/oura/channel_models.py), [channel store](../../core/adapters/link/oura/channel_store.py), [channel integrator](../../core/adapters/integration/oura/__init__.py), [Engine orchestration](../../core/engine/channel_sync.py), [association and commit](../../core/engine/channel_integration.py), [public operations](../../core/toolchain/operations.py). The [mapping inventory](../oura-api/mapping.md) illustrates field-coverage documentation.
 
 ## Verification and delivery
 

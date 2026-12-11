@@ -12,7 +12,7 @@
 | 执行引擎 | Engine | 编排注入的适配器，维护统一数据、同步、事务与恢复；不管理两端插件或运行分析器。 |
 | 工具链 | ToolChain | 向 CLI、Skill、脚本及分析器提供统一公共操作，调用 Engine。 |
 | 应用层 | Applications | 按 CLI、API、Skill 等入口组织应用，装配分析器与报告组件，经 ToolChain 访问健康数据，将产物写入运行目录 output。 |
-| 接入适配器，简称 Link | Adapter-link / `SourceAdapter` | 管理一个数据源的授权、采集、原始归档、渠道模型持久化；Oura 已实现独立渠道模型和存储。 |
+| 接入适配器，简称 Link | Adapter-link / `SourceAdapter` | 管理一个数据源的授权、采集、原始归档、渠道模型持久化。 |
 | 授权能力 | `AuthorizationAdapter` | Link 的可选授权接口，管理平台私有授权会话、令牌与绑定，Engine 通过注入实例调用。 |
 | 渠道整合器 | `ChannelIntegrator` | 每渠道一个组件，通过标准入口将一条渠道修订分发给领域规则，输出零到多条类型化统一记录。 |
 | 合成观测合并 | `MergeAdapter` | 独立合成 Observation 演示的选源接口。 |
@@ -25,9 +25,9 @@
 | 中文名称 | 英文名称 / 代码标识 | 约定 |
 | --- | --- | --- |
 | 用户账户，简称账户 | `Account` / `account_id` | 系统唯一的用户身份模型，通常对应一个家庭成员，同时关联数据源、拥有健康数据并独立发起调用。 |
-| 默认账户 | Default Account | 持久化选定的主用户 Account，Oura 与普通 CLI 操作省略调用者时使用；不另建身份类型，不通过平台登录推断。 |
+| 默认账户 | Default Account | 持久化选定的主用户 Account，受支持的 CLI 操作省略调用者时使用；不另建身份类型，不通过平台登录推断。 |
 | 健康资料 | `HealthProfile` | 账户关联的健康资料快照，不构成另一种用户身份。 |
-| 数据源，同义词为渠道 | Source / `source` | 注册到系统的外部数据供给渠道，例如 Oura、WHOOP。 |
+| 数据源，同义词为渠道 | Source / `source` | 注册到系统的外部数据供给渠道。 |
 | 平台账号 | Platform account | 外部平台的账号，由对应 Link 私有建模，与系统 `Account` 区分。 |
 | 连接 | Connection / `connection_id` | 一个平台账号与一个系统账户的固定绑定；同一账户可有多个连接。 |
 
@@ -38,14 +38,14 @@ Owner 和调用者是 `Account` 在操作中的角色，不另设实体：数据
 | 中文名称 | 英文名称 / 代码标识 | 约定 |
 | --- | --- | --- |
 | 统一健康模型 | Unified health model | Language 定义的公共健康模型，由各渠道整合器转换已提交渠道记录而来；包含多个实体，与各平台原生结构区分。 |
-| 渠道数据模型 | Channel data model | 每个 Link 定义和持久化的平台结构模型；先完整保存渠道数据，再转换为统一记录。Oura 已实现完整 19 资源的类型化模型、加密 payload 和私有渠道库；WHOOP/Apple 渠道连接器未实现。 |
+| 渠道数据模型 | Channel data model | 每个 Link 定义和持久化的平台结构模型；先完整保存渠道数据，再转换为统一记录。 |
 | 渠道记录修订 | `ChannelRevision` | Language 中已实现的不可变已提交版本契约，含 Owner、连接、资源、原生对象键、修订 ID/序号、完整 payload 和归档/哈希引用；支撑离线映射及恢复。 |
 | 映射待办 | Mapping outbox | 渠道事务持久保存的待映射修订；核心整合回执提交后确认，崩溃后可重试，不用内存队列保存历史积压。 |
 | 资源覆盖 | Resource coverage | 按 Owner/连接/资源/窗口类型/时区保存连续采集和整合边界，分别为 `collected_through` 与 `integrated_through`；不跨缺口，快照无历史覆盖。 |
 | 健康记录 | `HealthRecord<T>` | 带账户归属、稳定实体 ID、修订和来源信息的统一健康实体实例。 |
 | 来源对象 | Source record / `SourceRecordKey` | 平台在特定连接和资源下的对象，以来源对象键定位，与统一健康实体区分。 |
 | 原始归档 | Raw archive | Link 受保护地保存的原始响应、修订及删除证据，供追溯和重放。 |
-| 统一投影/候选 | `Projection` / projected candidate | 渠道规则从一条已提交修订生成的类型化实体及稳定语义子键。Engine 按关联覆盖存量记录。 |
+| 统一投影 | `Projection` | 渠道规则从一条已提交修订生成的类型化实体及稳定语义子键。Engine 按关联覆盖存量记录。 |
 | 渠道记录关联 | `channel_record_id` 与 `entity_id` | 每条统一记录回溯到一条逻辑来源记录，框架按来源与子键维护稳定 ID。 |
 | 统一活数据，简称活数据 | Live data | Engine 校验并提交的整合健康事实，是应用健康查询的依据。 |
 | 整合策略 | Integration policy / `IntegrationPolicy` | Language 定义的类型化参数，为独立合成流程配置来源优先级，不采用自定义规则语言。 |
