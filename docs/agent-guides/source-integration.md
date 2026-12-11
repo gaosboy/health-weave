@@ -2,7 +2,7 @@
 
 [中文](source-integration-zh.md) · [Entry](../../AGENTS.md)
 
-Read for Link/Merge, OAuth, mapping, sync, or platform specification changes.
+Read for Link, channel integrators, OAuth, sync, or platform specification changes.
 
 For a concise development example, see the [Oura binding and synchronization case](oura-integration-case.md): reusable work items, engineering boundaries and acceptance checks for the next connector. This guide defines the shared rules; the case does not replace current runtime limits.
 
@@ -21,17 +21,26 @@ Preserve original specifications. When changing them, validate JSON, references,
 
 ## Ingestion and integration invariants
 
-Only Link manages platform accounts, credentials, raw protocol, collection, archives, private typed channel models/store, and mapping. Persist encrypted exact response bytes/context before business parsing, then atomically commit complete channel revisions, page receipts and mapping outbox. Mapping reads committed channel versions, never HTTP-only DTOs. Engine prepares unified candidates, invokes Merge and commits unified data plus receipts before acknowledging outbox. Merge does not call Link, access credentials, or write storage.
+Only Link manages platform accounts, credentials, raw protocol, collection, archives, and the private typed channel model and store. Persist encrypted exact response bytes and context before business parsing, then atomically commit complete channel revisions, page receipts and integration outbox. Integration reads committed channel revisions. Engine commits unified data and processing receipts before acknowledging the outbox.
 
 Preserve all 19 Oura resources, including nested fields, explicit null/absent/zero, unknown additive fields/enums, metadata and undecoded signals. Validate known shapes; unusable identity or conflicting natural-key samples fail the page while retaining evidence. Channel-only fields stay private rather than leaking arbitrary platform JSON into unified entities.
 
-Scope every connection, batch, source head, candidate group, and commit to its owner. Preserve evidence hashes, source revisions, mapper/Merge/policy versions, unit transformations, field lineage, and selection reasons. Model authorization gaps, no data, unscored values, and missing fields separately.
+Scope every connection, batch, source head, association, and commit to its owner. Preserve evidence hashes, source revisions, integration component versions, unit transformations, and field lineage. Model authorization gaps, no data, unscored values, and missing fields separately.
 
-Account for pagination, updates, deletion evidence, duplicates, partial failures, retries, and recovery. Empty responses do not imply deletion. Do not let late old revisions replace newer values or tombstones. Same revision with different content is a conflict. Merge against committed source heads plus batch changes, not just the latest page. Preserve stable entity IDs through source selection and policy rebuilds.
+Account for pagination, updates, deletion evidence, duplicates, partial failures, retries, and recovery. Require explicit evidence for source deletion. Do not let late old revisions replace newer values or tombstones. Same revision with different content is a conflict. Preserve stable entity IDs across updates to the same source record.
 
-Archive/channel failure cannot advance collection. Mapping/Merge/core failure retains committed channel data and pending outbox; collection may advance while integrated source heads and `integrated_through` do not. Maintain separate contiguous `collected_through` and `integrated_through` per owner/connection/resource/window kind/timezone; snapshots have no historical coverage. Recover orphan archives/pages and verified terminal slice chains offline, then drain outbox using core receipts.
+Archive/channel failure cannot advance collection. Integration failure retains committed channel data and pending outbox. Maintain separate contiguous `collected_through` and `integrated_through` per owner/connection/resource/window kind/timezone. Advance integration coverage only after the corresponding work is acknowledged. Snapshots have no historical coverage. Recover orphan archives/pages and verified terminal slice chains offline, then drain outbox using core receipts.
 
 Use registry resource → bounded slice → cursor page order with one in-flight page and no prefetch. Preserve filters on every cursor request, validate terminal/empty/repeated/cyclic tokens, enforce request/byte/retry/split budgets, and bound mapping chunks. Store cursor fingerprints/page bookkeeping and integration backlog on disk. A per-connection lease prevents overlapping runs; never hold the runtime write lock across HTTP/backoff. Allocate acquisition ordering before the request and recheck active connection/owner under the commit guard. Acquisition ordering is not an upstream revision and cannot detect stale data returned by a new request. See [runtime data](runtime-data.md) when changing transactions or recovery.
+
+## Channel integrator rules
+
+Apply these rules when upgrading the framework and implementing channel integrators. The current Oura runtime still uses the Link mapper and `EntityMerge`. See the [detailed design](../superpowers/specs/2026-12-11-channel-integrators-design.md) and [implemented capabilities](../design/runtime.md).
+
+1. Register one integrator per channel. Engine calls its standard entry point with one committed channel revision. The entry point dispatches by resource or record type to domain rules, such as sleep and workout. Rules return typed results. Framework code owns persistence and transaction handling.
+2. A single channel record can produce one or several unified records. Each unified record has exactly one channel record as its source. Keep distinct source records separate, including those with the same event time or origin. Explicit channel-only data or deletion may produce no unified records.
+3. Persist an indexed association from the stable channel record ID and child key to the unified record ID. Keep the logical channel record ID distinct from the revision ID. On update, reuse the unified ID for the same child key and replace its contents with the new output. Withdraw children missing from the new complete result. Skip duplicate revisions already processed with the same integrator version.
+4. The framework provides read-only association lookups by channel record ID or unified record ID. Scope lookups to the owner, and to the current connection for rules. Bound and paginate results. Commit unified records, associations, and processing receipts in one core transaction before acknowledging channel work.
 
 ## Oura authorization boundary
 
