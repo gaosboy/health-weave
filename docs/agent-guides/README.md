@@ -4,7 +4,9 @@ Start at [AGENTS.md](../../AGENTS.md) ([Chinese](../../AGENTS-zh.md)). Load only
 
 | Task boundary | English | Chinese |
 | --- | --- | --- |
-| Feature development, evaluation contracts, independent acceptance | [Independent development and evaluation](independent-evaluation.md) | [Independent development and evaluation](independent-evaluation-zh.md) |
+| Dispatch units, independent Sessions and document handoff | [Independent development and evaluation](independent-evaluation.md) | [Independent development and evaluation](independent-evaluation-zh.md) |
+| Assigned evaluation role, contracts, cases and verdicts | [Evaluation agent](evaluation-agent.md) | [Evaluation agent](evaluation-agent-zh.md) |
+| Assigned development role, implementation and repair | [Development agent](development-agent.md) | [Development agent](development-agent-zh.md) |
 | Layers, models, identity, extension assembly | [Architecture and contracts](architecture.md) | [Architecture and contracts](architecture-zh.md) |
 | Link/Merge, OAuth, mapping, sync, platform evidence | [Source integration](source-integration.md) | [Source integration](source-integration-zh.md) |
 | Reference case: platform binding and synchronization development | [Oura integration case](oura-integration-case.md) | [Oura integration case](oura-integration-case-zh.md) |

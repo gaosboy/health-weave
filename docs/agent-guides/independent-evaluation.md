@@ -2,57 +2,58 @@
 
 [中文](independent-evaluation-zh.md) · [Entry](../../AGENTS.md)
 
-Use this workflow for every new feature and every change to behavior, including bug fixes and behavior controlled by configuration. Use the ordinary [verification](verification.md) and [delivery](delivery.md) guides for pure documentation or formatting work. The workflow builds on the repository's verification and delivery rules.
+Use this workflow for every new feature or behavior change, including bug fixes and behavior controlled by configuration. Pure documentation and formatting follow [verification](verification.md) and [delivery](delivery.md). This guide defines dispatch and handoff for all three roles. The main agent's rules are in [AGENTS.md](../../AGENTS.md). Each child loads the shared protocol and only its assigned role guide, either [Evaluation agent](evaluation-agent.md) or [Development agent](development-agent.md).
 
-## Roles and Session isolation
+## Session and unit boundaries
 
-- **Evaluator.** Start the evaluation task before implementation. The evaluator derives acceptance criteria and cases from the original request and the repository baseline. It owns the evaluation contract, its test cases, and each evaluation report. It can write evaluation tests and fixtures in its own workspace. Production fixes belong to the developer.
-- **Developer.** Read the original request and the frozen contract, implement the feature, run development checks and submit a concrete candidate. Make fixes in response to written evaluation reports and resubmit. The developer may schedule the evaluator's Session.
-- **Coordinator, optional.** Prepare the handoff directory, start the appropriate Session, and track artifact readiness and candidate versions. The user can also coordinate the handoffs. A coordinator who develops follows the same developer boundaries. The evaluator alone records the acceptance verdict.
+The main Session runs with cross-session memory enabled. Give each unit its own evaluation Session and development Session. Disable both the use and creation of cross-session memories for both child roles, including on resume. Each role continues its own Session for all rounds in that unit. The two roles have separate histories. The next unit starts with two new Sessions. Only one unit of a task is active at a time.
 
-The developer and evaluator must start in **two independent Sessions with fresh conversation context**. Both can read the repository rules, the assigned source version and the local artifacts listed for their phase. Keep conversation histories, parent or peer summaries, tool traces, private notes and memories out of the other role's input. Disable automatic cross-session memory and context injection for both roles. Exchange information only through the designated local documents and the test or source artifacts they reference. Scheduling messages carry only the role, phase and handoff path. A new role in the same Session, a fork that carries another conversation or a launch that imports shared memories violates this rule. If isolation is lost, restart the affected role in a clean Session from the recorded artifacts before accepting its verdict.
+Share the assigned repository baseline or candidate, the unit documents, and the test or source artifacts the documents reference. Child Sessions receive unit inputs through these artifacts. Keep main-agent memories, conversation history, summaries, tool traces and private notes from other roles or units out of child inputs. The main agent passes role, unit, phase and artifact paths in dispatch prompts. Keep child Session IDs in the main agent's dispatch record and use explicit IDs for resume. Memory settings govern automatic context handoff. Where strict read isolation is required, scope filesystem and history tools accordingly as well.
 
 ## Local handoff documents
 
-Use a dedicated directory such as `.runtime/dev-work/<task-id>/` and keep previous versions and rounds. The example directory is Git-ignored. Use synthetic data, platform doubles and temporary runtime stores as required by the repository. Record only safe evidence in these artifacts. Run approved real-platform checks separately under the repository's authorization rules.
+Use a task directory such as `.runtime/dev-work/<task-id>/` and a separate `<unit-id>/` within it for each unit. The example directories are Git-ignored. Keep the task-level request and plan in the task directory and expose only the relevant unit documents to the children. Keep versions and rounds for audit. Use synthetic data, platform doubles and temporary stores, and record safe evidence. Real-platform checks require separate user authorization under the repository rules.
 
-| Document | Owner and required contents |
+| Location | Document and contents |
 | --- | --- |
-| `request.md` | User or coordinator. Preserve the original requirement, user constraints and any approved clarifications. Record the Git baseline and relevant in-scope starting changes. |
-| `evaluation-contract-v1.md` | Evaluator. Record the contract version, scope and baseline, measurable acceptance criteria, case IDs, suite or fixture references, exact commands and pass conditions. Keep evaluator-authored executable cases with the contract or in a referenced evaluation workspace. Record the suite version or digest. |
-| `submission-01.md` | Developer. Record the contract version and digest, exact candidate commit, paths or interfaces affected, implementation decisions, development checks and known limitations. If the user requests no commits, identify the candidate by base, complete patch or snapshot digest, and reproduction instructions, including relevant new files. |
-| `evaluation-01.md` | Evaluator. Record the contract and suite versions, exact candidate tested, environment, commands, per-case observed results, evidence, expected versus actual behavior, and overall `PASS`, `FAIL`, or `BLOCKED`. For failures include a reproducible scenario and the unmet criterion. |
+| Task | `request.md` and `plan.md`, owned by the main agent. Preserve the original request, approved clarifications, overall approach, ordered units and dependencies. |
+| Unit | `unit-spec.md`, owned by the main agent. Record the unit ID, relevant original requirements and decisions, scope, current Git baseline and relevant starting changes, expected outcome and permitted checks. Provide any relevant plan or SPEC excerpts as unit inputs. |
+| Unit | `evaluation-contract-v1.md`, owned by the evaluation agent. Record scope, baseline, measurable acceptance criteria, case IDs, exact commands, expected evidence and pass conditions. Keep the executable cases in the referenced suite and record its version or digest. |
+| Unit | `submission-01.md`, owned by the development agent. Record the contract version and digest, exact candidate commit, affected interfaces, development checks and known limitations. If the user requests no commits, use the base, complete patch or snapshot digest and reconstruction steps, including relevant new files. |
+| Unit | `evaluation-01.md`, owned by the evaluation agent. Record the exact candidate, contract and suite versions, environment, commands, per-case results and evidence, findings and overall `PASS`, `FAIL` or `BLOCKED`. |
+| Main only | `dispatch.md`, owned by the main agent. Record per-unit role Session IDs, phase, latest submission and report, and the accepted candidate or blocker. |
 
-The original request and contract govern the feature. The evaluator freezes the contract and cases before implementation. If a requirement changes or a criterion needs correction, the evaluator issues a new version, records the reason and re-evaluates all affected cases. Scope changes follow the user's instructions. Keep each version and report so a failed case cannot disappear from the acceptance record.
+## Unit sequence
 
-## Required sequence
+1. The main agent pins the current baseline in the unit SPEC and starts a fresh evaluation Session. The evaluation agent writes the contract and normal and abnormal cases before development. The contract and test version are recorded before implementation.
+2. The main agent starts a fresh development Session and supplies the unit SPEC and frozen contract. The developer implements the candidate and writes a numbered submission.
+3. The main agent resumes the unit's original evaluation Session with the submission path. That Session evaluates the exact candidate and writes the corresponding report. `PASS` requires evidence for all mandatory cases. A confirmed failure of a mandatory case is `FAIL`. If the evaluation cannot complete because required authorization, evidence or tooling is unavailable and no case has been confirmed to fail, record `BLOCKED`.
+4. On `FAIL`, resume the unit's original development Session with the report. After repair, resume the original evaluation Session with the new submission. Continue until `PASS`. Resolve external blockers before continuing from `BLOCKED`. Advance to the next unit only after the report passes the exact candidate, using that accepted result as the next baseline. Evaluate any subsequent change to an accepted candidate again.
 
-1. **Design the evaluation first.** Launch the evaluator Session on the agreed baseline. It analyzes the request, writes the contract and authors normal and abnormal cases before the developer changes production code. Write runnable cases wherever the behavior can be automated. For checks that require a person or unavailable environment, document the steps, expected evidence and prerequisites. Where possible, run new-behavior and defect-regression cases against the baseline and distinguish the expected behavior gap from a broken test setup.
-2. **Implement from the agreed artifacts.** The developer reads the original request and frozen contract, implements through normal public entry points, and adds the implementation's own regression tests as needed. The developer leaves evaluator-owned criteria, tests and fixtures to the evaluator. Run the applicable repository checks and write the first submission.
-3. **Evaluate the submitted version.** The evaluator reads the request, contract, cases and submission. Check the exact candidate in a separate checkout or a temporary copy reconstructed from the sealed snapshot. Run the contract checks and inspect outputs and persisted state. Development results may help reproduce a finding. The evaluator independently runs the required checks and writes its own report. All mandatory cases passing with evidence yields `PASS`. A confirmed violation of a mandatory criterion yields `FAIL`. Otherwise, missing authorization, tools, artifacts or required evidence yields `BLOCKED`.
-4. **Repair and re-evaluate.** On `FAIL`, the developer reads the report, repairs the implementation, runs its checks and writes the next numbered submission. The evaluator repeats the contract evaluation on the new candidate, verifies previous failures and writes the next report. Resolve external blockers before continuing from `BLOCKED`. Deliver only the evaluated candidate with `PASS`, and cite the candidate and report in the delivery summary. A change to the candidate after `PASS` requires evaluation of the new version.
+The main agent records user-approved scope changes in the SPEC. The evaluation agent versions corresponding contract or case changes, records the reason and rechecks affected criteria. Preserve prior failures and reports. If a required Session is lost or its isolation is broken, pause the unit and record the blocker. Any restart of the unit starts both roles afresh from an agreed baseline.
 
-### What counts as an acceptance case
+## Dispatch prompts and Codex operation
 
-Give each case a requirement reference, prerequisites, inputs and fixture, entry point, steps, expected result and evidence to inspect. Use independently derived expectations. Check outputs, errors, durable state and side effects that the requirement promises.
+Keep dispatch prompts limited to the unit ID, phase, role guide and local input and output paths. Use the following forms with actual paths and round numbers. Use one guide language per role.
 
-Cover both normal and abnormal cases. Include applicable input errors and edge values, downstream refusals and timeouts, partial success, failures before and after durable commits, restart and duplicate replay, concurrency and owner isolation, and resource budgets. State why a material category is inapplicable where needed. For multistage workflows, combine failures with prior success and verify each stage separately. For concurrency and performance claims, use observable lock boundaries, operation counts or measured bounds appropriate to the contract.
+- **Start evaluation.** “Unit `<unit-id>`, evaluation agent, contract design. Load `docs/agent-guides/evaluation-agent.md`. Read `<unit>/unit-spec.md` and write `<unit>/evaluation-contract-v1.md` and its normal and abnormal cases.”
+- **Start development.** “Unit `<unit-id>`, development agent, implementation. Load `docs/agent-guides/development-agent.md`. Read the unit SPEC and evaluation contract under `<unit>`, then write `<unit>/submission-01.md`.”
+- **Resume evaluation.** “Unit `<unit-id>`, evaluation agent, acceptance. Use `docs/agent-guides/evaluation-agent.md` and the unit's contract and cases. Read `<unit>/submission-<round>.md` and write `<unit>/evaluation-<round>.md`.”
+- **Resume development.** “Unit `<unit-id>`, development agent, repair. Use `docs/agent-guides/development-agent.md`, the unit SPEC and contract. Repair the findings in `<unit>/evaluation-<round>.md` and write the next numbered submission under `<unit>`.”
 
-## Automatic dispatch and manual fallback
-
-Use automatic dispatch when the host can create separate root Sessions with fresh context and disabled cross-session memory, monitor completion, and pass role and phase instructions without importing the other role's conversation. Verify these capabilities on the available surface before starting. Persist all handoff results to disk. Resume a persistent Session by its explicit role-specific ID only, or start a fresh Session for that role using the existing documents.
-
-On a supporting local Codex CLI, a coordinator can launch a fresh process for each role or phase as shown below. Set the absolute worktree, handoff directory and role prompt file before invoking it. The prompt contains the role, phase and document paths. Prepare Git worktrees separately. The ephemeral option controls session persistence, and the memory option controls Codex Memories. Check that workspace configuration and connectors also meet the isolation rules above. [Codex CLI commands](https://learn.chatgpt.com/docs/developer-commands?surface=cli) · [Codex configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference)
+For automatic dispatch, verify that the host supports fresh root Sessions, persistent role-specific resume, memory controls and completion monitoring. On a supporting Codex CLI, configure the main Session with Memories enabled and allowed to use and generate memories. The interactive example below enables the feature for the main Session at startup. For child Sessions, prepare the role worktrees separately, use absolute paths and record each new thread ID from JSON events. Supply the same role worktree, unit directory and memory settings on resume. Use persistent child Sessions so their own context can continue. Check workspace configuration, connectors and filesystem permissions for the isolation rules above. [Codex CLI commands](https://learn.chatgpt.com/docs/developer-commands?surface=cli) · [Codex memory configuration](https://learn.chatgpt.com/docs/config-file/config-reference)
 
 ```sh
-codex exec --ephemeral --ignore-user-config --disable memories --sandbox workspace-write \
-  -C "$ROLE_WORKTREE" --add-dir "$HANDOFF_DIR" - < "$ROLE_PROMPT"
+# Start the main Session when needed.
+codex --enable memories -C "$REPO_ROOT"
+
+# Start one fresh child Session for this unit and role.
+codex exec --ignore-user-config --disable memories --sandbox workspace-write \
+  -C "$ROLE_WORKTREE" --add-dir "$UNIT_DIR" --json - < "$ROLE_PROMPT"
+
+# Continue that role in the same unit.
+codex exec --ignore-user-config --disable memories --sandbox workspace-write \
+  -C "$ROLE_WORKTREE" --add-dir "$UNIT_DIR" --json resume "$ROLE_SESSION_ID" - < "$ROLE_PROMPT"
 ```
 
-If the current surface cannot provide this isolation or automatic dispatch, ask the user to open **two separate new Sessions in the same repository** and turn off shared memory and context injection. Replace the directory and round placeholders below before pasting the prompts. Start Session A with the first prompt. After the contract is frozen, start Session B with the second prompt. After submission, use the third prompt in Session A or a fresh evaluator Session. Return to Session B for repairs.
-
-- **Evaluation design.** “Act as the evaluator. Read AGENTS.md and `<handoff>/request.md`. Work from the recorded baseline. Write the evaluation contract and normal and abnormal cases before implementation. Save the artifacts under `<handoff>`.”
-- **Development or repair.** “Act as the developer. Read `<handoff>/request.md`, the frozen evaluation contract and any latest evaluation report named in the handoff. Implement or repair the candidate and write `<handoff>/submission-<round>.md`.”
-- **Independent acceptance.** “Act as the evaluator. Read the original request, frozen contract, cases and `<handoff>/submission-<round>.md`. Evaluate the exact candidate independently and save `<handoff>/evaluation-<round>.md`.”
-
-The user or coordinator can pass the handoff path between Sessions and resume the loop from the written artifacts. Keep the task awaiting independent evaluation if an isolated Session cannot be arranged.
+If automatic dispatch is unavailable, keep the main Session as coordinator and ask the user to open two new child Sessions for the current unit with Memories disabled. Start the evaluator first, then start development after the contract is frozen. Give the user the role prompts and handoff paths. Return each later prompt to the same role Session. Open a new pair for the next unit. Keep the active unit pending if the required isolation or continuity cannot be maintained.

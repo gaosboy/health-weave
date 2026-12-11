@@ -4,7 +4,7 @@
 
 Read when selecting checks or validating a change. Use the [test index](../../tests/README.md) to select focused suites. Verify actual output before claiming success.
 
-Every feature or behavior change also requires the findings and verdict from a separate evaluator Session. Use the [independent development and evaluation guide](independent-evaluation.md) to define acceptance cases before implementation and evaluate the exact candidate.
+Every feature or behavior change also requires a verdict from the active unit's independent evaluation Session. Use the [independent development and evaluation guide](independent-evaluation.md) to define acceptance cases before implementation and confirm a `PASS` for the exact candidate before advancing to the next unit.
 
 ## Environment and baseline commands
 
