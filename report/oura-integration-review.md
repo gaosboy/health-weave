@@ -102,3 +102,9 @@ sequenceDiagram
 **历史对照。** 核对了 12 月 7 日 Oura 绑定会话、12 月 9 日至 11 日「开发 Oura 数据同步功能」会话及其中留存的子智能体交接摘要。12 月 9 日的要求明确指定完整渠道模型先落库与串行分页，历史交接记录也确认了 19 资源的加密修订、待办与重叠窗口恢复。12 月 10 日的会话补充了逐请求进度和分层清理。12 月 11 日的评审将统一整合改成每渠道一个分发入口、单源一对多、按关联覆盖及双向查询；当前实现以 `ec15225` 为准。独立的本地 Codex 持久记忆库无可用条目，历史上下文取自会话和交接摘要。[原同步设计](../docs/superpowers/specs/2026-12-09-oura-sync-design.md) · [整合器评审规约](../docs/superpowers/specs/2026-12-11-channel-integrators-design.md)
 
 **本次复核。** `.venv/bin/python -m unittest discover -s tests` 通过 275 项，`.venv/bin/python -m pip check` 通过。另用仓库中的 Oura Link 实现、HTTP 替身和临时存储走了两页同步及一次更新，确认第二页发出前第一页已进入统一库且待办已确认，更新保留统一 ID，反向查询能定位来源。[端到端同步回归](../tests/test_oura_sync.py) · [串行与归档回归](../tests/test_oura_collection.py) · [CLI 进度回归](../tests/test_sync_progress.py)
+
+## 6. 发现的问题与改进建议
+
+1. **恢复任务可能误报中断，也可能漏掉确实中断的任务。** 用合成数据在 `reintegrate` 持有连接租约期间触发 `recover`，渠道恢复正确返回 `SYNC_RUNNING`，但通用恢复仍把这条正在运行的重整合任务标为 `failed / INTERRUPTED`，直到原任务正常结束才恢复为成功。另用两个合成渠道运行 `source='all'`，在建任务后中断，恢复成功后原任务仍是 `running`。该任务的 `connection_id` 为空，现有回收语句按单连接匹配。建议让渠道任务由同一套租约感知的逻辑回收，并为多连接任务记录可以独立恢复的执行状态。验收时覆盖单连接活跃重整合和多连接异常退出。[通用恢复](../core/engine/sync.py#L198) · [任务登记](../core/engine/channel_sync.py#L235) · [渠道恢复](../core/engine/channel_sync.py#L283)
+2. **资源结果会把采集失败误写为整合失败。** 用 HTTP 替身复现了第一页已写入统一库且完成确认、第二页返回 403 的情况。任务正确返回 `partial`，资源仅有采集错误，且待整合数为零，但 `integration_status` 仍是 `failed`。这会让 CLI 和 API 使用者误判已落库数据的状态。建议从实际整合结果计算该字段，并用资源覆盖字段表达未采齐的范围。至少区分已采数据已整合、存在整合待办或失败、尚无可整合数据三种情况。[资源状态计算](../core/engine/channel_sync.py#L261)
+3. **渠道提交和恢复可减少重复解密与全局锁占用。** 对一份合成归档计数，正常采集时同一文件完整读取并解密两次，分别取响应正文和上下文。没有待整合数据的离线恢复仍执行三次，扫描先解密一次，随后渠道登记再重复两次。登记中的重复读取与模型解码在全局写锁内，已提交页也要走到模型校验之后才命中页回执。建议一次认证读取同时返回正文与上下文，在保持证据校验的前提下，先根据页回执识别已提交页。将可提前完成的模型校验移到锁外，锁内复核连接、Owner 和写入条件。性能验收应同时测每页解密次数、写锁持有时间及两个连接并行操作时的等待时间。[归档读取](../core/infrastructure/archive.py#L60) · [渠道登记](../core/adapters/link/oura/channel_store.py#L116) · [采集写锁边界](../core/adapters/link/oura/collection.py#L186)
