@@ -18,13 +18,19 @@ All suites use synthetic data, platform doubles, and temporary directories. Run 
 | `test_oura_channel.py` | All 19 snapshot resource model shapes, nested/unknown preservation, encrypted immutable revisions, owner/key/purge fences, outbox, cursor/page receipts, contiguous separate coverage and offline slice reconstruction |
 | `test_oura_collection.py`, `test_oura_refresh.py` | Serial resources/slices/pages, exact-byte evidence, bounded transport/retry/splitting, cursor cycles, snapshot semantics, endpoint permission checks and durable single-use refresh |
 | `test_oura_mapping.py` | Typed entities and resource projections, zero/null/missing, signed physiology, and method/cycle/category/origin distinctions informed by Oura/WHOOP/HealthKit |
-| `test_oura_sync.py`, `test_oura_sync_cli.py` | Channel integration, bidirectional associations, overwrite and rollback, offline reintegration, owner isolation, recovery, purge, range/full/incremental planning, and command output |
-| `test_sync_progress.py` | Human Oura sync output, structured opt-in, serial attempt/page events, retries/splits, committed-page ordering, observer/output isolation, colors, cancellation, and payload/cursor redaction |
+| `test_oura_sync.py`, `test_oura_sync_cli.py` | Channel integration, associations, overwrite and rollback, offline reintegration, owner isolation, live and interrupted job recovery, purge, range/full/incremental planning, and command output |
+| `test_sync_progress.py` | Human and JSON output, mixed page outcomes, serial attempt/page events, retries/splits, acknowledgment and coverage, archive authentication counts and writer lock boundaries, observer isolation, cancellation, and payload redaction |
 | `test_shared_resources.py`, `test_skill_packaging.py` | Shared guides/assets, wheel resources, and consumer Skill artifacts |
 | `test_reset_runtime.py` | Cleanup selection, affected/preserved state, and path guards |
 | [reset_runtime.py](reset_runtime.py) | Repository-only maintenance helper; not a test suite or consumer command |
 
 The synthetic resting-heart-rate demo/analyzer remains separate from the typed Oura channel integration suites. WHOOP/HealthKit cases validate model distinctions and do not implement or test real connectors. Framework tests do not validate real OAuth, real platform pagination/token rotation, all keyring backends, or complete deletion. Use the [verification guide](../docs/agent-guides/verification.md) for installation, demo, specification, documentation, and release checks.
+
+Channel regression assertions distinguish three kinds of outcomes:
+
+- **Jobs.** Read public job state during recovery as well as after it. The process-exit test holds a multi-connection job open before it takes any connection lease, then terminates the worker without running its cleanup.
+- **Pages.** Assert the resource's collection and integration statuses separately. The mixed-outcome case checks an acknowledged page, a pending page and a later request denial in the same run, including their effects on errors, progress, coverage and queryable records.
+- **Evidence.** Count authenticated reads per archive and business decodes during offline recovery. Check that committed receipts skip repeated decoding, orphan pages still reconstruct coverage and a corrupt archive still produces an integrity error.
 
 ## Reset a disposable local test runtime
 

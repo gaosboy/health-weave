@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import unittest
+from collections import Counter
 from unittest.mock import patch
 
 import test_oura as oauth
@@ -90,7 +91,12 @@ class ProgressTests(unittest.TestCase):
         self.link.transport = lambda *a, **kw: self.page()
         code, out, err = self.cli('--json')
         self.assertEqual(code, 0, out)
-        self.assertEqual(json.loads(out)['result']['status'], 'succeeded')
+        result = json.loads(out)['result']
+        self.assertEqual(result['status'], 'succeeded')
+        item, = result['items']
+        self.assertEqual((item['collection_status'], item['integration_status']), ('succeeded', 'succeeded'))
+        self.assertEqual(item['collected_through'], item['integrated_through'])
+        self.assertEqual(item['collected_through'], '2026-01-24')
         self.assertEqual(err, '')
 
     def test_broken_progress_stream_does_not_prevent_cli_sync(self):
@@ -116,8 +122,8 @@ class ProgressTests(unittest.TestCase):
         self.assertIn('PARTIAL', out)
         self.assertIn('Pending revisions: 1', out)
         self.assertIn('MAPPING_FAILED', out)
-        self.assertIn('Collection', out)
-        self.assertIn('Integration', out)
+        self.assertRegex(out, r'(?m)^daily_activity\s+SUCCEEDED\s+PENDING\s')
+        self.assertIn('Integration: PENDING | pending 1', err)
 
     def test_platform_refusal_has_failed_human_summary_and_safe_error(self):
         self.bind()
@@ -127,7 +133,8 @@ class ProgressTests(unittest.TestCase):
         self.assertIn('OURA SYNC | FAILED', out)
         self.assertIn('OURA_RESOURCE_FORBIDDEN', out)
         self.assertIn('HTTP 403', err)
-        self.assertIn('NOT RUN', out)
+        self.assertRegex(out, r'(?m)^daily_activity\s+FAILED\s+NOT RUN\s')
+        self.assertIn('Integration: NOT RUN | pending 0', err)
         self.assertNotIn('Retrying', err)
         self.assertNotIn('private-response-body', out + err)
 
@@ -136,13 +143,49 @@ class ProgressTests(unittest.TestCase):
         responses = iter([self.page([{'id': 'example', 'day': '2026-01-01'}], 'next'),
                           RawResponse(403, {}, b'')])
         self.link.transport = lambda *args, **kwargs: next(responses)
-        result = self.ops.sync.run(source='oura', start='2026-01-01', end='2026-01-02',
-                                   items=['daily_activity'])
+        code, out, err = self.cli('--json')
+        self.assertEqual((code, err), (1, ''))
+        result = json.loads(out)['result']
         self.assertEqual(result['status'], 'partial')
         item, = result['items']
         self.assertEqual((item['collection_status'], item['integration_status']), ('failed', 'succeeded'))
+        self.assertEqual({error['stage'] for error in item['errors']}, {'collection'})
         self.assertEqual(item['pending_projections'], 0)
         self.assertEqual(len(self.ops.health.query(entity='daily_activity').records), 1)
+
+    def test_mixed_page_outcomes_keep_pending_work_and_stage_errors_visible(self):
+        self.bind()
+        responses = iter([
+            self.page([{'id': 'first', 'day': '2026-01-01', 'steps': 17}], 'second-page'),
+            self.page([{'id': 'second', 'day': '2026-01-02', 'steps': 23}], 'third-page'),
+            RawResponse(403, {}, b''),
+        ])
+        self.link.transport = lambda *args, **kwargs: next(responses)
+        integrator = self.runtime.engine.integrators['oura']
+        original = integrator.integrate
+
+        def integrate(revision, context):
+            if revision.upstream_id == 'second':
+                raise HealthError('MAPPING_FAILED', 'Synthetic mapping failure')
+            return original(revision, context)
+
+        events = []
+        with patch.object(integrator, 'integrate', integrate):
+            result = self.ops.sync.run(source='oura', start='2026-01-01', end='2026-01-03',
+                                       items=['daily_activity'], progress=events.append)
+        item, = result['items']
+        self.assertEqual((result['status'], result['applied']), ('partial', 1))
+        self.assertEqual((item['collection_status'], item['integration_status']), ('failed', 'pending'))
+        self.assertEqual((item['pages'], item['received'], item['pending_projections']), (2, 2, 1))
+        self.assertEqual({(e['stage'], e['code']) for e in item['errors']},
+                         {('collection', 'OURA_RESOURCE_FORBIDDEN'), ('integration', 'MAPPING_FAILED')})
+        self.assertIsNone(item['collected_through'])
+        self.assertIsNone(item['integrated_through'])
+        finished, = (event for event in events if event.phase == 'resource_finished')
+        self.assertEqual((finished.collection_status, finished.integration_status, finished.pending),
+                         ('failed', 'pending', 1))
+        records = self.ops.health.query(entity='daily_activity').records
+        self.assertEqual([record.payload.steps for record in records], [17])
 
     def test_archived_page_is_authenticated_once_per_sync_or_recovery(self):
         import fcntl
@@ -173,6 +216,45 @@ class ProgressTests(unittest.TestCase):
         path, = archive.evidence_paths(self.connection)
         path.write_bytes(b'tampered synthetic ciphertext')
         self.assertEqual(self.ops.sync.recover()['errors'][0]['code'], 'ARCHIVE_INVALID')
+
+    def test_recovery_authenticates_orphan_and_committed_pages_once(self):
+        from core.adapters.link.oura.channel_store import decode_resource
+
+        self.bind()
+        responses = iter([
+            self.page([{'id': 'first', 'day': '2026-01-01', 'steps': 17}], 'second-page'),
+            self.page([{'id': 'second', 'day': '2026-01-02', 'steps': 23}]),
+        ])
+        self.link.transport = lambda *args, **kwargs: next(responses)
+        store = self.link.channel_store()
+        original_ingest = store.ingest
+
+        def interrupt_after_second_archive(connection, batch, **options):
+            if len(list(self.runtime.archive.evidence_paths(connection))) == 2:
+                raise KeyboardInterrupt()
+            return original_ingest(connection, batch, **options)
+
+        with patch.object(store, 'ingest', interrupt_after_second_archive):
+            with self.assertRaises(KeyboardInterrupt):
+                self.ops.sync.run(source='oura', start='2026-01-01', end='2026-01-03', items=['daily_activity'])
+        self.assertEqual([record.payload.steps for record in self.ops.health.query(entity='daily_activity').records],
+                         [17])
+        archive = self.runtime.archive
+        paths = set(archive.evidence_paths(self.connection))
+        self.assertEqual(len(paths), 2)
+        with (patch.object(archive, '_decode_full', wraps=archive._decode_full) as authenticate,
+              patch('core.adapters.link.oura.channel_store.decode_resource', wraps=decode_resource) as decode,
+              patch.object(self.link, 'transport', side_effect=AssertionError('Recovery must be offline'))):
+            result = self.ops.sync.recover()
+        self.assertEqual((result['status'], result['applied']), ('succeeded', 1))
+        self.assertEqual(Counter(call.args[0] for call in authenticate.call_args_list),
+                         {path: 1 for path in paths})
+        self.assertEqual([call.args[1]['steps'] for call in decode.call_args_list], [23])
+        snapshot = self.ops.health.query(entity='daily_activity')
+        self.assertEqual(sorted(record.payload.steps for record in snapshot.records), [17, 23])
+        coverage, = snapshot.coverage['channels']
+        self.assertEqual((coverage['collected_through'], coverage['integrated_through']), ('2026-01-03', '2026-01-03'))
+        self.assertEqual(store.pending_count(self.connection), 0)
 
     def test_validation_error_is_readable_without_json(self):
         self.bind()

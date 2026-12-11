@@ -1,9 +1,13 @@
 import json
+import multiprocessing
+import os
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 from cryptography.fernet import Fernet
 
+from core.adapters.integration.oura import OuraIntegrator
 from core.bootstrap import bootstrap
 from core.language.models import HealthError
 
@@ -56,6 +60,38 @@ class ChannelLink:
             page = store.ingest(connection, batch)
             store.complete_slice(connection, resource, start, end, kind, timezone, [page['page_id']])
         yield page
+
+
+class RecoveryPeerLink(ChannelLink):
+    source = 'peer'
+
+    def channel_store(self):
+        return SimpleNamespace(coverage=lambda *args: {}, reconcile_slices=lambda conn: None,
+                               pending=lambda *args, **kwargs: [])
+
+
+class RecoveryPeerIntegrator(OuraIntegrator):
+    source = 'peer'
+
+
+def multi_connection_runtime(root):
+    return bootstrap(root, key_store=Keys(), link_factories=(ChannelLink, RecoveryPeerLink),
+                     integrator_factories=(OuraIntegrator, RecoveryPeerIntegrator))
+
+
+def interrupt_multi_connection_sync(root, owner, control):
+    runtime = multi_connection_runtime(root)
+
+    def pause_after_job_insert(event):
+        if event.phase == 'sync_started':
+            # Pause before either connection is leased, then exit without
+            # unwinding the operation's cleanup handlers.
+            control.send('running')
+            control.recv()
+            os._exit(17)
+
+    runtime.operations(owner).sync.run(source='all', start='2026-01-01', end='2026-01-02',
+                                       items=['daily_activity'], progress=pause_after_job_insert)
 
 
 class ChannelSyncTests(unittest.TestCase):
@@ -429,42 +465,35 @@ class RecordAssociationTests(unittest.TestCase):
 
 
 class IntegratorRegistrationTests(unittest.TestCase):
-    def test_recovery_distinguishes_live_and_interrupted_multi_connection_tasks(self):
-        from core.adapters.integration.oura import OuraIntegrator
-
-        class PeerLink(ChannelLink):
-            source = 'peer'
-
-            def channel_store(self):
-                from types import SimpleNamespace
-                return SimpleNamespace(coverage=lambda *args: {}, reconcile_slices=lambda conn: None,
-                                       pending=lambda *args, **kwargs: [])
-
-        class PeerRule(OuraIntegrator):
-            source = 'peer'
-
+    def test_recovery_distinguishes_live_multi_connection_task_from_process_exit(self):
         with tempfile.TemporaryDirectory() as root:
-            runtime = bootstrap(root, key_store=Keys(), link_factories=(ChannelLink, PeerLink),
-                                integrator_factories=(OuraIntegrator, PeerRule))
+            runtime = multi_connection_runtime(root)
             owner = runtime.operations().accounts.create('Synthetic owner')
             ops = runtime.operations(owner.account_id)
             for source in ('oura', 'peer'):
                 ops.connections.connect(source)
-            observed = []
-
-            def interrupt(event):
-                if event.phase == 'sync_started':
+            context = multiprocessing.get_context('spawn')
+            receiver, sender = context.Pipe()
+            worker = context.Process(target=interrupt_multi_connection_sync, args=(root, owner.account_id, sender))
+            with receiver, sender:
+                worker.start()
+                try:
+                    sender.close()
+                    self.assertTrue(receiver.poll(10), 'Worker did not reach the started sync')
+                    self.assertEqual(receiver.recv(), 'running')
                     with runtime.repository.connect() as db:
-                        job = db.execute("SELECT operation_id FROM jobs WHERE kind='channel_sync'").fetchone()[0]
-                    ops.sync.recover()
-                    observed.append((job, ops.job(job)['status']))
-                    raise KeyboardInterrupt()
+                        job, = db.execute("SELECT operation_id FROM jobs WHERE kind='channel_sync'").fetchone()
+                    self.assertEqual(ops.sync.recover()['status'], 'succeeded')
+                    self.assertEqual(ops.job(job)['status'], 'running')
+                    receiver.send('exit')
+                    worker.join(10)
+                    self.assertEqual(worker.exitcode, 17)
+                finally:
+                    if worker.is_alive():
+                        worker.kill()
+                        worker.join()
+                    worker.close()
 
-            with self.assertRaises(KeyboardInterrupt):
-                ops.sync.run(source='all', start='2026-01-01', end='2026-01-02',
-                             items=['daily_activity'], progress=interrupt)
-            (job, while_live), = observed
-            self.assertEqual(while_live, 'running')
             self.assertEqual(ops.sync.recover()['status'], 'succeeded')
             row = ops.job(job)
             self.assertEqual((row['status'], row['error_code']), ('failed', 'INTERRUPTED'))
