@@ -1,4 +1,4 @@
-# dashboard 评估用例 v1（待评审）
+# dashboard 评估用例 v1（已确认，已冻结）
 
 依据[契约 v1](evaluation-contract-v1.md) 的 C1–C6。命令、环境与通过规则见契约。[执行文件](../../../tests/evaluation/dashboard/test_dashboard.py) 中测试名含用例 ID。每例独立创建临时运行目录、合成密钥、调用者 CallerOnly589 与属主家人甲。默认从 CLI main 进入，指定调用者、家人甲、自定义输出根和 Asia/Shanghai。重启使用新进程。逐例保留测试状态、失败断言及脱敏后的相关输出，手工检查记录操作、实际值、浏览器版本及截图或等价的可复核记录。
 

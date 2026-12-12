@@ -1,10 +1,10 @@
-# dashboard 评估契约 v1（待评审，未冻结）
+# dashboard 评估契约 v1（已确认，已冻结）
 
 依据已确认的[规格](unit-spec.md)、[需求](request.md)和[计划](plan.md) v1。基线为 54325f7c1184e90d2c04a905f1f18c4fb66ab1e9。本轮按派发使用 72239f8829c40a4187c19064da396358699a6075，core 和 tests 与基线无差异，开始时无本地修改。仅评估一位属主的本地静态导出。后续以提交说明指定的精确候选为准。
 
 | v1 文件 | SHA-256 |
 | --- | --- |
-| [用例](evaluation-cases-v1.md) | e1a0fa1e6655bf0ee532acc8781a53401a7f248ea13856994abc2681e74e40e7 |
+| [用例](evaluation-cases-v1.md) | f8c5845bde3d6463103d5fb7017eb732a038bd9ba82ea63eb0d0df4cfa762bf0 |
 | [执行文件](../../../tests/evaluation/dashboard/test_dashboard.py) | 0991d5b6a07204045bce2d177efb1747298a550bd5d7c1267ed0cf071d2a1b8c |
 
 ## 必须满足
