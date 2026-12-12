@@ -1,9 +1,12 @@
+import json
 import math
 import tempfile
 import unittest
+from dataclasses import asdict
 from pathlib import Path
 
 from core.config import RuntimePaths
+from core.language.health import entities as e
 from core.language.models import HealthError, TimeRange
 from core.language.health.observation import Observation
 
@@ -46,3 +49,45 @@ class LanguageTests(unittest.TestCase):
             for root, output in [(package / 'data', None), (tmp, package), (tmp, package / 'generated')]:
                 with self.subTest(root=root, output=output), self.assertRaises(HealthError):
                     RuntimePaths.resolve(root, output_dir=output)
+
+
+class HeartRateTests(unittest.TestCase):
+    start = '2026-01-01T08:00:00+08:00'
+    end = '2026-01-01T00:02:00Z'
+
+    def test_sample_and_window_boundaries(self):
+        for payload, end in (
+            (e.HeartRate('point', 0), None),
+            (e.HeartRate('interval_value', 72.5), self.end),
+            (e.HeartRate('window_summary', mean_bpm=72.5), self.end),
+            (e.HeartRate('window_summary', maximum_bpm=80, window_open=True), None),
+        ):
+            with self.subTest(payload=payload):
+                e.Projection('hr', 'heart_rate', payload, self.start, end)
+                with self.assertRaises(ValueError):
+                    e.Projection('hr', 'heart_rate', payload, self.start, None if end else self.end)
+                with self.assertRaises(ValueError):
+                    e.Projection('hr', 'heart_rate', payload, self.start, '2026-01-01T00:00:00Z')
+
+    def test_representative_is_independent_of_standard_bounds(self):
+        window = e.HeartRate('window_summary', minimum_bpm=60, representative_bpm=50)
+        self.assertEqual(e.decode_payload('heart_rate', asdict(window)), window)
+        for changes in (dict(median_bpm=50), dict(bpm=60), dict(mean_bpm=True),
+                        dict(maximum_bpm=math.inf), dict(representative_bpm=-1)):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                e.decode_payload('heart_rate', asdict(window) | changes)
+
+    def test_estimate_location_is_independent_of_input_samples_and_lookback(self):
+        sample = e.EntityRelation('derived_from', e.SourceReference('demo', 'samples', '1'))
+        event = e.EntityRelation('assessment_of', e.SourceReference('demo', 'sessions', '2'))
+        estimate = e.HeartRateEstimate('resting', 60, 7, (sample,))
+        with self.assertRaises(ValueError):
+            e.Projection('weekly', 'heart_rate_estimate', estimate)
+        dated = e.Projection('weekly', 'heart_rate_estimate', estimate, reporting_date='2026-01-01')
+        self.assertIsNone(dated.start)
+        walking = e.HeartRateEstimate('walking', 80, relations=(sample, event))
+        decoded = e.decode_payload('heart_rate_estimate', json.loads(json.dumps(asdict(walking))))
+        self.assertEqual(decoded, walking)
+        e.Projection('walk', 'heart_rate_estimate', decoded)
+        with self.assertRaises(ValueError):
+            e.Projection('walk', 'heart_rate_estimate', decoded, end=self.end)

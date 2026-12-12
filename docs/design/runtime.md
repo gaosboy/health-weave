@@ -14,6 +14,8 @@ health-weave --runtime-dir "$PWD/.runtime/demo" demo
 
 ## 公共操作
 
+`health.query` 可按 `heart_rate`（采样与窗口统计）和 `heart_rate_estimate`（静息与步行估计）分别读取已写入的 bpm 记录，`all` 包含两类记录，均沿用目标账户范围。详见[心率模型](health-model.md#心率采样统计与行为估计)。本次仅新增模型契约，现有渠道映射、Observation 和历史记录保持原样，未新增估计算法。
+
 | 操作 | 行为 |
 | --- | --- |
 | `sync.run` | 选择账户、连接或来源以及资源与窗口。支持指定范围、从显式历史起点同步至指定或最新边界，以及按资源采集进度回看后增量同步。 |

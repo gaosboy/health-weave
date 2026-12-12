@@ -36,6 +36,8 @@ Language 通过运行时导入的 Python 模型、接口和验证函数定义健
 | `PhysiologicalCycle` | 不一定等于自然日的生理周期 | 起止时间、是否结束、关联睡眠、周期负荷 |
 | `RecoveryAssessment` | 自然日或生理周期的恢复评估 | 关联周期/睡眠、来源定义的恢复分数及评估状态 |
 | `Observation` | 有测量语义的标量；点值或时间区间统计 | 心率、HRV、SpO₂、呼吸率、皮温、体温偏差、体重、VO₂max、心血管年龄 |
+| `HeartRate` | 点采样、区间单值或窗口统计 | `heart_rate`，单位 bpm |
+| `HeartRateEstimate` | 结合行为得出的心率估计 | `heart_rate_estimate`，单位 bpm |
 | `SignalSeries` | 明确采样方法和时间轴的序列元信息 | 指标、采样间隔/不规则时间戳、样本数、有效区间 |
 | `SignalSample` | 序列中的数值/分类采样 | 时间、值、单位、质量；睡眠阶段也可作为分类序列 |
 | `WellbeingAssessment` | 压力、恢复力等平台评估 | 评估区间、平台特有评分与分级、有效状态 |
@@ -47,6 +49,20 @@ Language 通过运行时导入的 Python 模型、接口和验证函数定义健
 设备电量、设备配置、连接状态、授权与同步任务不伪装成身体健康指标。Language 可分别定义 `DeviceSnapshot`、`DeviceObservation` 和运行契约，它们仍只有公共定义；平台私有未知配置完整保留在渠道模型及归档。
 
 注册资源的完整响应先进入渠道模型。字段清单区分已映射字段、只保留在渠道的字段和运行元数据。
+
+### 心率采样、统计与行为估计
+
+两种负载的 bpm 值均为有限非负数，允许零和小数。时间边界带时区，按实际时刻比较。整合器根据来源证据选择以下 `HeartRate.kind`，采集时间和记录更新时间不能补作边界。
+
+- `point` 只填 `bpm` 和 `start`。来源同起止点应先归一为单个时间点。
+- `interval_value` 在正时长区间内保留一个 `bpm` 样本，例如 Apple 合并的同值样本。
+- `window_summary` 留空 `bpm`，至少提供一项统计。默认 `window_open=False`，要求 `start < end`。只有来源明确仍在进行的窗口（如 WHOOP 当前周期）可设为真，仅填开始时间和已报告统计。
+
+同组统计的 `minimum_bpm` 不超过 `maximum_bpm`，`mean_bpm` 和 `median_bpm` 分别满足已知的上下界。Oura 睡眠均值、HealthKit 查询均值和 Garmin 两分钟均值都用 `mean_bpm`，粒度和算法留在来源证据中。缺项保留空值及 `field_states`。无法归类的窗口代表值用 `representative_bpm`，可单独提供或与标准统计并存，独立于其上下界。多个独立代表值按来源身份和稳定子键分条保存。
+
+`HeartRateEstimate` 记录来源明确报告或系统实际计算的 `resting` 或 `walking` 行为结果（`behavior` 和 `bpm`）。可用观察点、正时长窗口、`reporting_date` 或行为事件定位。有结束时间就必须有更早的开始时间。Garmin 日静息结果可只带日期，七日滚动结果另填 `lookback_days=7`。跨度只接受来源明确给出的正整数，不能推算边界。
+
+整合器选择睡眠、运动或生理周期等行为事件。仅靠事件定位时，`Projection` 要求 `relations` 中至少一条 `assessment_of` 的目标具有非空 `source`、`resource` 和 `upstream_id`，无需资源白名单或查库。`derived_from` 只标记输入证据。采样时的静止或步行状态保留在来源证据中，评分贡献项保留评分语义，密集样本及缺失仍用 `SignalSeries`。
 
 ## 3. 每个实体的公共信封
 
