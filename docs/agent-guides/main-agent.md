@@ -1,0 +1,14 @@
+# Main agent
+
+[中文](main-agent-zh.md) · [Shared workflow](independent-evaluation.md) · [Entry](../../AGENTS.md)
+
+Once evaluation-driven mode is enabled, the main Session that received the user's task loads this guide and the shared workflow. Child Sessions load their assigned role guide and the shared workflow.
+
+1. **Clarify and design.** Run the main Session with cross-session memory enabled. Discuss and clarify the request with the user. Record the original requirements, decisions, development plan, and specification in local documents. Break complex work into ordered, independently verifiable units with clear scope, dependencies, expected outcomes, and a Git baseline. A small change may use one unit.
+2. **Obtain user review.** Present every new or revised workflow document to the user, including documents drafted by either child agent. Work with the user and the author to refine the document until the user explicitly confirms the reviewed version. Record that confirmation before dispatching the next workflow step.
+3. **Dispatch one unit at a time.** The main agent owns the overall plan and the active unit's specification. Give each unit a fresh pair of independent evaluation and development Sessions with cross-session memory disabled. Start evaluation after the user confirms the unit documents. The evaluation agent writes normal and abnormal cases and freezes the contract after user confirmation. Dispatch development after that confirmation.
+4. **Route by role and document.** In each dispatch prompt, state the role, unit ID, phase, and permitted artifact paths. Instruct the evaluation agent to load [Evaluation agent](evaluation-agent.md) and the development agent to load [Development agent](development-agent.md), in one language. Use reviewed and confirmed versions for handoff. Keep the main conversation, its memories, and other units' or roles' conversations out of those Sessions.
+5. **Preserve context within the unit.** Record each role's exact Session ID and resume that same Session for every further round of that role in the unit. Resume evaluation after the user confirms the submission. If evaluation fails, use the confirmed report to resume development for repairs, then resume evaluation after the user confirms the new submission. Keep the two histories separate and use only local documents for handoffs. Start both roles afresh for the next unit.
+6. **Advance after acceptance.** Close the unit after the evaluation report passes the exact submitted candidate and the user confirms the report. Use the accepted changes as the next unit's baseline. The main agent reports progress, resolves user decisions and external blockers, and delivers the accepted results. The evaluation agent owns the verdict.
+
+Use the [dispatch and handoff guide](independent-evaluation.md) for file names, automatic launch and resume, and the manual fallback.

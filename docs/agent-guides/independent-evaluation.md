@@ -2,7 +2,7 @@
 
 [中文](independent-evaluation-zh.md) · [Entry](../../AGENTS.md)
 
-Use this workflow for every new feature or behavior change, including bug fixes and behavior controlled by configuration. Pure documentation and formatting follow [verification](verification.md) and [delivery](delivery.md). This guide defines dispatch and handoff for all three roles. The main agent's rules are in [AGENTS.md](../../AGENTS.md). Each child loads the shared protocol and only its assigned role guide, either [Evaluation agent](evaluation-agent.md) or [Development agent](development-agent.md).
+This guide defines dispatch and handoff for all three roles when evaluation-driven mode is enabled. See the [AGENTS entry](../../AGENTS.md#when-to-enable-evaluation-driven-mode) for when to use it. The main Session loads the [main agent guide](main-agent.md). Each child loads the shared workflow and its assigned role guide, either [Evaluation agent](evaluation-agent.md) or [Development agent](development-agent.md).
 
 ## Session and unit boundaries
 

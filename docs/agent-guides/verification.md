@@ -4,7 +4,7 @@
 
 Read when selecting checks or validating a change. Use the [test index](../../tests/README.md) to select focused suites. Verify actual output before claiming success.
 
-Every feature or behavior change also requires a verdict from the active unit's independent evaluation Session. Use the [independent development and evaluation guide](independent-evaluation.md) to define acceptance cases before implementation. Before advancing to the next unit, verify a `PASS` for the exact candidate and obtain the user's confirmation of the report.
+For tasks using evaluation-driven mode, define acceptance cases before implementation under the [shared workflow](independent-evaluation.md). Close a unit after the exact candidate receives an independent `PASS` and the user confirms the report. All tasks use the regular checks below according to their impact.
 
 ## Environment and baseline commands
 

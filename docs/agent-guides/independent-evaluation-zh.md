@@ -2,7 +2,7 @@
 
 [English](independent-evaluation.md) · [入口](../../AGENTS-zh.md)
 
-任意新功能或行为变更均须执行本流程，包括缺陷修复和由配置控制的行为。纯文档和格式调整按原有[验证](verification-zh.md)及[交付](delivery-zh.md)规约处理。本指南定义三个角色共用的调度和交接规则。主智能体的规约见 [AGENTS-zh.md](../../AGENTS-zh.md)。子智能体加载共用流程及自己被分配的一份角色指南，即[评估智能体](evaluation-agent-zh.md)或[开发智能体](development-agent-zh.md)。
+本指南定义评估驱动模式下三个角色共用的调度和交接规则。启用条件见 [AGENTS-zh.md](../../AGENTS-zh.md#何时启用评估驱动模式)。主 Session 加载[主智能体指南](main-agent-zh.md)。子 Session 加载共用流程及自己被分配的角色指南，即[评估智能体](evaluation-agent-zh.md)或[开发智能体](development-agent-zh.md)。
 
 ## Session 与调度单元边界
 

@@ -4,6 +4,7 @@ Start at [AGENTS.md](../../AGENTS.md) ([Chinese](../../AGENTS-zh.md)). Load only
 
 | Task boundary | English | Chinese |
 | --- | --- | --- |
+| Main role for evaluation-driven tasks | [Main agent](main-agent.md) | [Main agent](main-agent-zh.md) |
 | Dispatch units, independent Sessions and document handoff | [Independent development and evaluation](independent-evaluation.md) | [Independent development and evaluation](independent-evaluation-zh.md) |
 | Assigned evaluation role, contracts, cases and verdicts | [Evaluation agent](evaluation-agent.md) | [Evaluation agent](evaluation-agent-zh.md) |
 | Assigned development role, implementation and repair | [Development agent](development-agent.md) | [Development agent](development-agent-zh.md) |
