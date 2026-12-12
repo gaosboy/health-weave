@@ -12,16 +12,18 @@
 
 ## 本地交接文档
 
-每项任务使用独立目录，例如 `.runtime/dev-work/<task-id>/`，每个单元有独立的 `<unit-id>/` 子目录。示例目录已被 Git 忽略。整个任务的需求和计划放在任务目录，子智能体仅接收有关的单元文档。保留历史版本及轮次。使用合成数据、平台替身和临时运行目录，交接产物只记录安全证据。真实平台验证按仓库规则另行取得用户授权。
+主智能体启动评估驱动任务时，先创建 `docs/evaluation-driven/<task-id>/`。需求、决策和计划放在任务根目录。只有一个单元时，单元文档也放在任务根目录。拆成多个单元时，每个单元使用该任务下独立的 `<unit-id>/` 子目录。下表中的「当前单元文档目录」指按此规则确定的目录。
+
+仅在调度中交接当前单元所需的文档路径。保留已审版本和每轮提交，记录安全证据。使用合成数据、平台替身及临时运行目录。真实平台验证按仓库规则另行取得用户授权。目录入口见[评估驱动文档](../evaluation-driven/README.md)。
 
 | 位置 | 文档与内容 |
 | --- | --- |
 | 任务目录 | `request.md` 和 `plan.md`，主智能体维护。保留原始需求、已确认的澄清、总体方案、单元顺序及依赖。 |
-| 单元目录 | `unit-spec.md`，主智能体维护。记录单元 ID、相关原始需求和决策、范围、当前 Git 基线和有关起始变更、预期结果及允许的检查。相关计划或 SPEC 摘录作为单元输入。 |
-| 单元目录 | `evaluation-contract-v1.md`，评估智能体维护。记录范围、基线、可判定的验收标准、用例 ID、执行命令、预期证据和通过条件。保存所引用的可执行用例并记录测试集版本或摘要。 |
-| 单元目录 | `submission-01.md`，开发智能体维护。记录合约版本及摘要、确切候选提交、受影响接口、开发检查和已知限制。用户要求不提交时，记录基线、完整补丁或快照的摘要和重建步骤，包含相关新增文件。 |
-| 单元目录 | `evaluation-01.md`，评估智能体维护。记录确切候选、合约和测试集版本、环境、命令、逐项结果和证据、发现及总判定 `PASS`、`FAIL` 或 `BLOCKED`。 |
-| 仅主智能体 | `dispatch-state.jsonl`，主智能体追加调度状态。记录各单元的角色 Session ID、阶段、文档路径及已确认版本、最新提交与报告，以及已验收的候选或阻碍。 |
+| 当前单元文档目录 | `unit-spec.md`，主智能体维护。记录单元 ID、相关原始需求和决策、范围、当前 Git 基线和有关起始变更、预期结果及允许的检查。相关计划或 SPEC 摘录作为单元输入。 |
+| 当前单元文档目录 | `evaluation-contract-v1.md`，评估智能体维护。记录范围、基线、可判定的验收标准、用例 ID、执行命令、预期证据和通过条件。保存所引用的可执行用例并记录测试集版本或摘要。 |
+| 当前单元文档目录 | `submission-01.md`，开发智能体维护。记录合约版本及摘要、确切候选提交、受影响接口、开发检查和已知限制。用户要求不提交时，记录基线、完整补丁或快照的摘要和重建步骤，包含相关新增文件。 |
+| 当前单元文档目录 | `evaluation-01.md`，评估智能体维护。记录确切候选、合约和测试集版本、环境、命令、逐项结果和证据、发现及总判定 `PASS`、`FAIL` 或 `BLOCKED`。 |
+| 任务目录（仅主智能体） | `.local/dispatch-state.jsonl`，主智能体追加调度状态。记录各单元的角色 Session ID、阶段、文档路径及已确认版本、最新提交与报告，以及已验收的候选或阻碍。 |
 
 ## 用户审阅与调度门槛
 
@@ -42,10 +44,12 @@
 
 调度提示词限于单元 ID、阶段、对应角色指南和本地输入及输出路径。进入下一研发步骤时，使用用户已确认的输入版本。将下列占位符替换为实际值。每个角色仅加载一种语言的指南。
 
-- **启动评估。**「单元 `<unit-id>`，评估智能体，合约设计阶段。加载 `docs/agent-guides/evaluation-agent-zh.md`。读取 `<unit>/unit-spec.md`，编写 `<unit>/evaluation-contract-v1.md` 和对应的正常、异常用例。」
-- **启动开发。**「单元 `<unit-id>`，开发智能体，实现阶段。加载 `docs/agent-guides/development-agent-zh.md`。读取 `<unit>` 下的单元 SPEC 和评估合约，完成实现并写入 `<unit>/submission-01.md`。」
-- **恢复评估。**「单元 `<unit-id>`，评估智能体，验收阶段。按 `docs/agent-guides/evaluation-agent-zh.md` 及本单元合约和用例执行。读取 `<unit>/submission-<round>.md`，写入 `<unit>/evaluation-<round>.md`。」
-- **恢复开发。**「单元 `<unit-id>`，开发智能体，修正阶段。按 `docs/agent-guides/development-agent-zh.md` 及本单元 SPEC 和合约执行。修正 `<unit>/evaluation-<round>.md` 中的发现，在 `<unit>` 写入下一轮提交文档。」
+- **启动评估。**「单元 `<unit-id>`，评估智能体，合约设计阶段。加载 `docs/agent-guides/evaluation-agent-zh.md`。读取 `<unit-dir>/unit-spec.md`，编写 `<unit-dir>/evaluation-contract-v1.md` 和对应的正常、异常用例。」
+- **启动开发。**「单元 `<unit-id>`，开发智能体，实现阶段。加载 `docs/agent-guides/development-agent-zh.md`。读取 `<unit-dir>` 下的单元 SPEC 和评估合约，完成实现并写入 `<unit-dir>/submission-01.md`。」
+- **恢复评估。**「单元 `<unit-id>`，评估智能体，验收阶段。按 `docs/agent-guides/evaluation-agent-zh.md` 及本单元合约和用例执行。读取 `<unit-dir>/submission-<round>.md`，写入 `<unit-dir>/evaluation-<round>.md`。」
+- **恢复开发。**「单元 `<unit-id>`，开发智能体，修正阶段。按 `docs/agent-guides/development-agent-zh.md` 及本单元 SPEC 和合约执行。修正 `<unit-dir>/evaluation-<round>.md` 中的发现，在 `<unit-dir>` 写入下一轮提交文档。」
+
+`<unit-dir>` 与命令中的 `UNIT_DIR` 均指当前单元文档目录。每次调度应传入准确的可读和可写文档路径。
 
 自动调度前核对运行入口支持全新的根 Session、按角色持久恢复、记忆开关及任务状态跟踪。使用支持的 Codex CLI 时，主 Session 须开启 Memories 并允许使用和生成记忆。下面的交互式命令用于启动主 Session 时开启该功能。子智能体的 Git 工作树单独准备，使用绝对路径，从 JSON 事件记录每个新 Session 的 ID。恢复时沿用原角色的工作树、单元目录及记忆设置。子 Session 须持久化以延续本角色的上下文。核对工作区配置、连接器和文件权限符合前面的隔离规则。[Codex CLI 命令](https://learn.chatgpt.com/docs/developer-commands?surface=cli) · [Codex 记忆配置](https://learn.chatgpt.com/docs/config-file/config-reference)
 

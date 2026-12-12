@@ -32,6 +32,9 @@ htmlcov/
 *.pem
 *.log
 
+# Local evaluation dispatch state
+/docs/evaluation-driven/*/.local/
+
 # Local editor and OS files
 .DS_Store
 .idea/

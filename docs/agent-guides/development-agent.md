@@ -4,6 +4,8 @@
 
 Load this guide when the main agent assigns you the development role for a specific unit. Read the shared repository rules, the shared workflow, and the current unit documents named in the dispatch. Keep cross-session memory disabled. Use only your own development Session for subsequent rounds in this unit.
 
+Write implementation notes, handoff questions, and each submission in the active unit document directory specified by the main agent. Use `docs/evaluation-driven/<task-id>/` for a single-unit task or `docs/evaluation-driven/<task-id>/<unit-id>/` for a multi-unit task. Implement source and test changes in the assigned checkout and reference them from the submission.
+
 ## User review before handoff
 
 Send each new or revised document to the main agent with its exact version for user review, including implementation documents and every numbered submission. Address feedback in your development Session and resubmit the revisions for review. Release a document for the next workflow step only after the user explicitly confirms the version. This confirmation is required before the main agent dispatches evaluation of a submission.

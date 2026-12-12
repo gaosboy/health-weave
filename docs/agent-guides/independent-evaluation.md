@@ -12,16 +12,18 @@ Share the assigned repository baseline or candidate, the unit documents, and the
 
 ## Local handoff documents
 
-Use a task directory such as `.runtime/dev-work/<task-id>/` and a separate `<unit-id>/` within it for each unit. The example directories are Git-ignored. Keep the task-level request and plan in the task directory and expose only the relevant unit documents to the children. Keep versions and rounds for audit. Use synthetic data, platform doubles and temporary stores, and record safe evidence. Real-platform checks require separate user authorization under the repository rules.
+At the start of an evaluation-driven task, the main agent creates `docs/evaluation-driven/<task-id>/`. Store the request, decisions, and plan at the task root. For a single-unit task, also store unit documents at the task root. For a multi-unit task, give each unit a separate `<unit-id>/` directly under the task directory. The table calls the resulting path the active unit document directory.
+
+Pass only the document paths needed for the active unit. Keep reviewed versions and each round of handoff. Use synthetic data, platform doubles, temporary stores, and safe evidence. Real-platform checks require separate user authorization. See the [evaluation-driven directory](../evaluation-driven/README.md) for the layout.
 
 | Location | Document and contents |
 | --- | --- |
 | Task | `request.md` and `plan.md`, owned by the main agent. Preserve the original request, approved clarifications, overall approach, ordered units and dependencies. |
-| Unit | `unit-spec.md`, owned by the main agent. Record the unit ID, relevant original requirements and decisions, scope, current Git baseline and relevant starting changes, expected outcome and permitted checks. Provide any relevant plan or SPEC excerpts as unit inputs. |
-| Unit | `evaluation-contract-v1.md`, owned by the evaluation agent. Record scope, baseline, measurable acceptance criteria, case IDs, exact commands, expected evidence and pass conditions. Keep the executable cases in the referenced suite and record its version or digest. |
-| Unit | `submission-01.md`, owned by the development agent. Record the contract version and digest, exact candidate commit, affected interfaces, development checks and known limitations. If the user requests no commits, use the base, complete patch or snapshot digest and reconstruction steps, including relevant new files. |
-| Unit | `evaluation-01.md`, owned by the evaluation agent. Record the exact candidate, contract and suite versions, environment, commands, per-case results and evidence, findings and overall `PASS`, `FAIL` or `BLOCKED`. |
-| Main only | `dispatch-state.jsonl`, maintained by the main agent. Append per-unit Session IDs, phase, document paths and confirmed versions, latest submission and report, and the accepted candidate or blocker. |
+| Active unit document directory | `unit-spec.md`, owned by the main agent. Record the unit ID, relevant original requirements and decisions, scope, current Git baseline and relevant starting changes, expected outcome and permitted checks. Provide any relevant plan or SPEC excerpts as unit inputs. |
+| Active unit document directory | `evaluation-contract-v1.md`, owned by the evaluation agent. Record scope, baseline, measurable acceptance criteria, case IDs, exact commands, expected evidence and pass conditions. Keep the executable cases in the referenced suite and record its version or digest. |
+| Active unit document directory | `submission-01.md`, owned by the development agent. Record the contract version and digest, exact candidate commit, affected interfaces, development checks and known limitations. If the user requests no commits, use the base, complete patch or snapshot digest and reconstruction steps, including relevant new files. |
+| Active unit document directory | `evaluation-01.md`, owned by the evaluation agent. Record the exact candidate, contract and suite versions, environment, commands, per-case results and evidence, findings and overall `PASS`, `FAIL` or `BLOCKED`. |
+| Task directory (main agent only) | `.local/dispatch-state.jsonl`, maintained by the main agent. Append per-unit Session IDs, phase, document paths and confirmed versions, latest submission and report, and the accepted candidate or blocker. |
 
 ## User review before dispatch
 
@@ -42,10 +44,12 @@ The main agent records user-approved scope changes in the SPEC. The evaluation a
 
 Keep dispatch prompts limited to the unit ID, phase, role guide and local input and output paths. For the next workflow step, supply the user-confirmed input versions. Use the following forms with actual paths and round numbers. Use one guide language per role.
 
-- **Start evaluation.** “Unit `<unit-id>`, evaluation agent, contract design. Load `docs/agent-guides/evaluation-agent.md`. Read `<unit>/unit-spec.md` and write `<unit>/evaluation-contract-v1.md` and its normal and abnormal cases.”
-- **Start development.** “Unit `<unit-id>`, development agent, implementation. Load `docs/agent-guides/development-agent.md`. Read the unit SPEC and evaluation contract under `<unit>`, then write `<unit>/submission-01.md`.”
-- **Resume evaluation.** “Unit `<unit-id>`, evaluation agent, acceptance. Use `docs/agent-guides/evaluation-agent.md` and the unit's contract and cases. Read `<unit>/submission-<round>.md` and write `<unit>/evaluation-<round>.md`.”
-- **Resume development.** “Unit `<unit-id>`, development agent, repair. Use `docs/agent-guides/development-agent.md`, the unit SPEC and contract. Repair the findings in `<unit>/evaluation-<round>.md` and write the next numbered submission under `<unit>`.”
+- **Start evaluation.** “Unit `<unit-id>`, evaluation agent, contract design. Load `docs/agent-guides/evaluation-agent.md`. Read `<unit-dir>/unit-spec.md` and write `<unit-dir>/evaluation-contract-v1.md` and its normal and abnormal cases.”
+- **Start development.** “Unit `<unit-id>`, development agent, implementation. Load `docs/agent-guides/development-agent.md`. Read the unit SPEC and evaluation contract under `<unit-dir>`, then write `<unit-dir>/submission-01.md`.”
+- **Resume evaluation.** “Unit `<unit-id>`, evaluation agent, acceptance. Use `docs/agent-guides/evaluation-agent.md` and the unit's contract and cases. Read `<unit-dir>/submission-<round>.md` and write `<unit-dir>/evaluation-<round>.md`.”
+- **Resume development.** “Unit `<unit-id>`, development agent, repair. Use `docs/agent-guides/development-agent.md`, the unit SPEC and contract. Repair the findings in `<unit-dir>/evaluation-<round>.md` and write the next numbered submission under `<unit-dir>`.”
+
+`<unit-dir>` and `UNIT_DIR` both refer to the active unit document directory. Provide exact permitted input and output paths on dispatch.
 
 For automatic dispatch, verify that the host supports fresh root Sessions, persistent role-specific resume, memory controls and completion monitoring. On a supporting Codex CLI, configure the main Session with Memories enabled and allowed to use and generate memories. The interactive example below enables the feature for the main Session at startup. For child Sessions, prepare the role worktrees separately, use absolute paths and record each new thread ID from JSON events. Supply the same role worktree, unit directory and memory settings on resume. Use persistent child Sessions so their own context can continue. Check workspace configuration, connectors and filesystem permissions for the isolation rules above. [Codex CLI commands](https://learn.chatgpt.com/docs/developer-commands?surface=cli) · [Codex memory configuration](https://learn.chatgpt.com/docs/config-file/config-reference)
 

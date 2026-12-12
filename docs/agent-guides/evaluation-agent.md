@@ -4,6 +4,8 @@
 
 Load this guide when the main agent assigns you the evaluation role for a specific unit. Read the shared repository rules, the shared workflow, and the current unit documents named in the dispatch. Keep cross-session memory disabled. Use only your own evaluation Session for subsequent rounds in this unit.
 
+Write evaluation contracts, case documents, and reports in the active unit document directory specified by the main agent. Use `docs/evaluation-driven/<task-id>/` for a single-unit task or `docs/evaluation-driven/<task-id>/<unit-id>/` for a multi-unit task. Keep executable tests and fixtures at their approved source paths and reference them from the evaluation documents.
+
 ## User review before handoff
 
 Send each new or revised document to the main agent with its exact version for user review. This applies to the evaluation contract, case documents and every evaluation report. Address the user's feedback in your evaluation Session and resubmit the revisions for review. Freeze the contract and release documents for the next workflow step only after the user explicitly confirms the version. The evaluation verdict remains your responsibility.

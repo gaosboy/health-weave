@@ -5,6 +5,7 @@ Choose the information needed for the task; these documents serve different purp
 | Location | Contents | Read when |
 | --- | --- | --- |
 | [Agent guides](agent-guides/README.md) | Bilingual task-specific engineering rules | Working from the [AGENTS entry](../AGENTS.md) on a particular task |
+| [Evaluation-driven task documents](evaluation-driven/README.md) | Task requests, plans, and per-unit handoff documents | Creating or following an evaluation-driven task |
 | [Design and runtime](design/README.md) | Architecture, unified health model, and implemented runtime capabilities | Understanding responsibilities, semantics, or supported behavior |
 | [Glossary](glossary.md) | Layer, extension-component, and core-entity names | Naming or renaming concepts |
 | [Channel development case](agent-guides/oura-integration-case.md) | A reference implementation and reusable development checks | Planning a new connector or changing an existing one |
