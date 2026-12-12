@@ -22,11 +22,11 @@ F0、N1–N4、A1–A4、B1–B3、R1 全部必测。逐例记录候选、环境
 
 ## 复现
 
-在评估检出根执行。仅用项目虚拟环境、合成数据和临时目录。浏览器检查需支持本地脚本与中文系统字体。以下第一组用于基线及候选，第二、三组用于候选。
+在评估检出根执行。默认使用当前检出下的 `.venv/bin/python`。若在独立工作树中复用同一项目已有的虚拟环境，请先将环境变量 `HEALTH_WEAVE_PYTHON` 设为该环境中 Python 解释器的绝对路径。仅用项目虚拟环境、合成数据和临时目录。浏览器检查需支持本地脚本与中文系统字体。以下第一组用于基线及候选，第二、三组用于候选。
 
 ```sh
 export PYTHONPATH="$PWD" PYTHONDONTWRITEBYTECODE=1
-P=/Users/gaosboy/Projects/health-weave/.venv/bin/python
+P="${HEALTH_WEAVE_PYTHON:-$PWD/.venv/bin/python}"
 git rev-parse HEAD
 "$P" -V
 shasum -a 256 docs/evaluation-driven/health-dashboard/evaluation-*-v1.md tests/evaluation/dashboard/test_dashboard.py
