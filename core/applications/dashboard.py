@@ -228,6 +228,6 @@ def export_dashboard(ops, paths, account, timezone):
         if parent.is_symlink() or target.parent.is_symlink():
             raise HealthError('OUTPUT_SCOPE', 'Dashboard directories cannot be symlinks')
         private_directory(parent)
-        atomic_write(target, content)
+        atomic_write(target, content, rollback_on_error=True)
     return dict(path=str(target), account_id=owner, timezone=timezone or 'local', latest_date=latest,
                 data_revision=revisions[0], coverage_revision=revisions[1])

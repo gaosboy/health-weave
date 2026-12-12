@@ -1,9 +1,17 @@
+from contextlib import redirect_stdout
+import errno
+import io
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
+from core.applications.cli.main import main
 from core.applications.dashboard import export_dashboard, project
 from core.bootstrap import bootstrap
 from core.language.health.entities import SignalSample, SignalSeries
@@ -44,3 +52,42 @@ class JournalTests(unittest.TestCase):
         self.assertEqual(missing['day'], '2026-03-08')
         self.assertEqual(missing['metrics'], [])
         self.assertIn('明确为空', missing['fields'][-1][1])
+
+    def test_directory_sync_failure_restores_page_and_restart_can_refresh(self):
+        with tempfile.TemporaryDirectory() as root:
+            args = ['--runtime-dir', root, '--demo-keys']
+            demo = json.loads(subprocess.check_output([sys.executable, '-m', 'core', *args, 'demo']))['result']
+            args += ['--actor', demo['actor_account_id'], 'dashboard', '--account', demo['account_id'], '--timezone']
+            path = Path(root).resolve() / 'output' / demo['account_id'] / 'dashboard' / 'index.html'
+            sync = os.fsync
+            observed = []
+
+            def fail_directory(fd):
+                if path.parent.exists() and os.path.samestat(os.fstat(fd), path.parent.stat()):
+                    observed.append(path.read_bytes() if path.exists() else None)
+                    raise OSError(errno.EIO, 'synthetic directory sync failure')
+                sync(fd)
+
+            def publish(zone):
+                result = subprocess.check_output([sys.executable, '-m', 'core', *args, zone])
+                self.assertEqual(json.loads(result)['result']['timezone'], zone)
+                return path.read_bytes()
+
+            for previous in (None, 'Asia/Shanghai'):
+                with self.subTest(previous=previous):
+                    old = publish(previous) if previous else None
+                    observed.clear()
+                    output = io.StringIO()
+                    with patch('os.fsync', fail_directory), redirect_stdout(output):
+                        self.assertEqual(main([*args, 'UTC']), 1)
+                    response = json.loads(output.getvalue())
+                    self.assertFalse(response['ok'])
+                    self.assertEqual(response['error']['code'], 'RUNTIME_UNAVAILABLE')
+                    self.assertTrue(observed)
+                    self.assertIn(b'"timezone":"UTC"', observed[0])
+                    self.assertEqual(list(path.parent.iterdir()), [path] if previous else [])
+                    if previous:
+                        self.assertEqual(path.read_bytes(), old)
+                    self.assertEqual(publish('UTC'), observed[0])
+                    self.assertEqual(list(path.parent.iterdir()), [path])
+                    self.assertFalse(path.stat().st_mode & 0o077)
