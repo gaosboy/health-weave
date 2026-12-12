@@ -8,7 +8,7 @@ Write implementation notes, handoff questions, and each submission in the active
 
 ## User review before handoff
 
-Send each new or revised document to the main agent with its exact version for user review, including implementation documents and every numbered submission. Address feedback in your development Session and resubmit the revisions for review. Release a document for the next workflow step only after the user explicitly confirms the version. This confirmation is required before the main agent dispatches evaluation of a submission.
+Send each new or revised document to the main agent with its actual file path and exact version for user review, including implementation documents and every numbered submission. Address feedback in your development Session and resubmit the revisions for review. Release a document for the next workflow step only after the user explicitly confirms the version. This confirmation is required before the main agent dispatches evaluation of a submission.
 
 ## Implement the unit
 

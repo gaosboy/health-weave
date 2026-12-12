@@ -8,7 +8,7 @@ Write evaluation contracts, case documents, and reports in the active unit docum
 
 ## User review before handoff
 
-Send each new or revised document to the main agent with its exact version for user review. This applies to the evaluation contract, case documents and every evaluation report. Address the user's feedback in your evaluation Session and resubmit the revisions for review. Freeze the contract and release documents for the next workflow step only after the user explicitly confirms the version. The evaluation verdict remains your responsibility.
+Send each new or revised document to the main agent with its actual file path and exact version for user review. This applies to the evaluation contract, case documents and every evaluation report. Address the user's feedback in your evaluation Session and resubmit the revisions for review. Freeze the contract and release documents for the next workflow step only after the user explicitly confirms the version. The evaluation verdict remains your responsibility.
 
 ## Design the contract before implementation
 

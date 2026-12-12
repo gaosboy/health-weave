@@ -27,7 +27,7 @@ Pass only the document paths needed for the active unit. Keep reviewed versions 
 
 ## User review before dispatch
 
-The main agent presents every new or revised workflow document to the user with its path, version, and any changes to review. Each child sends its drafts and revisions to the main agent for that review. Relay feedback through the local handoff, and resume the author in the same role and phase to refine the draft as needed. Submit each revision for review until the user explicitly confirms the exact version.
+In every review request, the main agent lists the actual path, version, and changes to review for each document. Include every file in a batch and repeat the current paths on each resubmission. Link directly to the files when supported. Each child sends the main agent its drafts and revisions with the actual paths and versions. Relay feedback through the local handoff, and resume the author in the same role and phase to refine the draft as needed. Submit each revision for review until the user explicitly confirms the exact version.
 
 Record the confirmation in the dispatch state and use that version in the next handoff. While review is pending, keep the workflow at the current phase. Silence, elapsed time, or an agent's verdict provides no user confirmation. A confirmed evaluation report keeps its recorded verdict.
 
