@@ -38,7 +38,15 @@ Record the confirmation in the dispatch state and use that version in the next h
 3. After the user confirms the submission, the main agent resumes the original evaluation Session with its path. That Session evaluates the exact candidate and writes the corresponding report for user review. `PASS` requires evidence for all mandatory cases. A confirmed failure of a mandatory case is `FAIL`. If the evaluation cannot complete because required authorization, evidence or tooling is unavailable and no case has been confirmed to fail, record `BLOCKED`.
 4. On `FAIL`, resume the original development Session with the user-confirmed report. After repair and user confirmation of the new submission, resume the original evaluation Session. Repeat the review and repair loop until the exact candidate receives `PASS` and the user confirms that report. Resolve external blockers before continuing from `BLOCKED`. Use the accepted result as the next unit's baseline. Evaluate any subsequent change to an accepted candidate again.
 
-The main agent records user-approved scope changes in the SPEC. The evaluation agent versions corresponding contract or case changes, records the reason and rechecks affected criteria. Preserve prior failures and reports. If a required Session is lost or its isolation is broken, pause the unit and record the blocker. Any restart of the unit starts both roles afresh from an agreed baseline.
+Preserve prior failures and reports. If a required Session is lost or its isolation is broken, pause the unit and record the blocker. Any restart of the unit starts both roles afresh from an agreed baseline.
+
+## Handle iteration feedback in the main Session
+
+In evaluation-driven mode, user requests for revisions or iterations in the main Session follow the same workflow. This applies during development, during acceptance, and after acceptance. Pause affected implementation while the evaluation review is pending.
+
+1. Record the feedback and affected scope in the task directory. Update the plan and unit SPEC where needed, obtain user confirmation, then send the inputs to the evaluator. For the active unit, resume its evaluation Session. For a follow-up to a closed unit, use the accepted candidate as the baseline of a new unit with fresh evaluation and development Sessions in the usual order.
+2. **Review the evaluation plan first.** The evaluator checks whether the acceptance criteria, normal and abnormal cases, pass conditions, and evidence still cover the change. If updates are needed, version the contract and affected cases and record why. If the existing plan covers the change, record the version to reuse and the reason. Store the review in the active unit document directory. The main agent obtains user confirmation of the review outcome and any revised documents, then records the contract and case versions for the iteration.
+3. Start or resume development after the user confirms the evaluation review. The developer implements against the confirmed SPEC and evaluation plan and submits a new candidate. After the user confirms the submission, the evaluation Session independently evaluates that exact candidate. Delivery follows a new `PASS` and user confirmation of the evaluation report. Preserve prior contracts, submissions, and reports.
 
 ## Dispatch prompts and Codex operation
 

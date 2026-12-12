@@ -27,6 +27,8 @@ Apply these rules in order for the current task:
 
 When enabled, the main Session loads the [main agent guide](docs/agent-guides/main-agent.md) and the [shared dispatch and handoff guide](docs/agent-guides/independent-evaluation.md). Evaluation and development Sessions load their assigned role guides on dispatch. For regular tasks, load only the relevant task guides below.
 
+When the user requests a revision or iteration in the main Session of an evaluation-driven task, follow the [iteration workflow](docs/agent-guides/independent-evaluation.md#handle-iteration-feedback-in-the-main-session) to review the evaluation plan before development and acceptance.
+
 ## Repository map
 
 | Top-level directory | Purpose / directory guide |

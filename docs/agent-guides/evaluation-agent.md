@@ -17,6 +17,10 @@ Send each new or revised document to the main agent with its exact version for u
 3. Cover normal behavior and abnormal cases. Consider invalid inputs and boundary values, downstream errors and timeouts, mixed outcomes, persistence or process interruption, restart and replay, concurrency and owner isolation, and resource budgets. Explain why a material category is inapplicable. Combine prior success and later failure for multistage workflows and assert each stage's result and state separately. Use synthetic data and temporary stores.
 4. Record the contract version, test version or digest, exact commands and mandatory pass conditions. Save the contract and cases at the paths in the unit handoff. Keep these versions fixed during implementation. If the main agent records a material scope clarification, version the affected criteria and cases, document the change and recheck them.
 
+## Review iteration feedback before development
+
+When the main agent hands off user feedback and confirmed scope, check whether the current evaluation plan covers the change. Record the version and reason for reuse, or submit a revised contract and affected normal and abnormal cases for confirmation. Use the confirmed plan to independently evaluate the new candidate. See the [shared iteration workflow](independent-evaluation.md#handle-iteration-feedback-in-the-main-session).
+
 ## Evaluate or re-evaluate a candidate
 
 1. Read the numbered submission and verify the exact candidate in an evaluation checkout or a temporary copy of its sealed snapshot. Use the evaluator-owned test suite and record the environment and commands. Inspect public behavior, persisted state and other evidence required by the contract. Run and verify the checks independently, including previously failing cases on every resubmission.

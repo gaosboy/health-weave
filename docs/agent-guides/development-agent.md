@@ -19,3 +19,5 @@ Send each new or revised document to the main agent with its exact version for u
 ## Repair and resubmit
 
 Read the latest user-confirmed evaluation report specified in the dispatch. Address its findings within the active unit using the same development Session. Flag any needed scope or acceptance clarification for the main agent. Rerun relevant checks and send the next numbered submission to the main agent for user review before re-evaluation. The evaluation agent determines acceptance for that candidate.
+
+For iteration feedback from the main Session, start after the main agent hands off the confirmed unit SPEC and evaluation plan for that round. Implement against those versions and submit the new candidate for independent evaluation. See the [shared iteration workflow](independent-evaluation.md#handle-iteration-feedback-in-the-main-session).

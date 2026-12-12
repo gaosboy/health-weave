@@ -27,6 +27,8 @@ Health Weave 是面向智能体和家庭的本地多数据源健康系统。接�
 
 启用后，主 Session 读取[主智能体指南](docs/agent-guides/main-agent-zh.md)与[共用调度及交接指南](docs/agent-guides/independent-evaluation-zh.md)。评估与开发 Session 根据调度分别加载自己的角色指南。常规任务只按下表读取所需的任务指南。
 
+评估驱动任务在主会话收到用户的修改或迭代意见时，先按[迭代流程](docs/agent-guides/independent-evaluation-zh.md#处理主会话中的迭代意见)检查评估方案，再进入开发与验收。
+
 ## 仓库目录
 
 | 一级目录 | 用途 / 目录说明 |
