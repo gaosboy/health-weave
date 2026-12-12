@@ -12,6 +12,7 @@ All suites use synthetic data, platform doubles, and temporary directories. Run 
 | --- | --- |
 | `test_language.py`, `test_boundaries.py`, `test_components.py` | Health validation, layer imports, component contracts and replacement |
 | `test_archive.py`, `test_pipeline.py` | Evidence protection, owner scope, sync/integration, revisions, deletion, rollback, recovery, and idempotency |
+| `test_dashboard_export.py` | Legacy paging, offline journal encoding and signal dates |
 | `test_applications.py` | Public application entry points, analysis snapshots, cache/publication, and CLI behavior |
 | `test_oura.py`, `test_oura_servers.py`, `test_oura_transport.py` | Authorization store/flow, server and scope compatibility, transport and safe errors |
 | `test_oura_cli.py`, `test_oura_interaction.py` | Terminal/callback interactions, input handling, cancellation, and shutdown |

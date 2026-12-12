@@ -71,6 +71,8 @@ CLI 同步日期结束值包含当日，公共 Python 范围和日期查询结�
 
 `Account` 是唯一系统账户模型。`actor_account_id` 表示发起账户，`account_id` 表示数据 Owner。家庭成员可以相互维护数据，`self` 始终指发起账户。普通健康操作需要有效发起账户；只有首次创建账户可省略。其他命令包括 `connect`、`sync`、`recover`、`explain`、`analyze` 和 `purge`，参数见各命令的 `--help`。
 
+导出私有的中文离线健康日志，可运行 `health-weave --actor CALLER_ID dashboard --account OWNER_ID --timezone Asia/Shanghai`。属主默认为调用者，时区默认为本机当地时间。在启用 JavaScript 的浏览器中打开返回的 HTML 文件，同步后重新运行即可刷新。请妥善保管含健康数据的文件。
+
 JSON 的 `ok` 表示调用是否正常返回。同步任务还需检查 `status` 和 `errors`；失败或部分成功时 CLI 返回非零退出码。
 
 默认运行根目录为 `~/.health-weave/record/`。`--runtime-dir` 可覆盖；相对的 `--output-dir` 路径以该根目录为基准。
