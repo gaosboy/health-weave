@@ -8,6 +8,7 @@ and related to their parent rather than embedded in an episode.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, fields
+from datetime import date, datetime
 import math
 import types
 from typing import Union, get_args, get_origin, get_type_hints
@@ -129,6 +130,60 @@ class EntityRelation(ValidatedPayload):
     relation: str
     target: SourceReference
     subject: SourceReference | None = None
+
+
+@dataclass(frozen=True)
+class HeartRate(ValidatedPayload):
+    kind: str
+    bpm: float | None = None
+    minimum_bpm: float | None = None
+    maximum_bpm: float | None = None
+    mean_bpm: float | None = None
+    median_bpm: float | None = None
+    representative_bpm: float | None = None
+    window_open: bool = False
+
+    def __post_init__(self):
+        super().__post_init__()
+        low, high = self.minimum_bpm, self.maximum_bpm
+        stats = (low, high, self.mean_bpm, self.median_bpm, self.representative_bpm)
+        _nonnegative(self.bpm, *stats)
+        has_stats = any(value is not None for value in stats)
+        if self.kind in ('point', 'interval_value'):
+            if self.bpm is None or has_stats or self.window_open:
+                raise ValueError('Heart rate samples require only a bpm value')
+            return
+        if self.kind != 'window_summary' or self.bpm is not None or not has_stats:
+            raise ValueError('Expected a heart rate window with statistics only')
+        if low is not None and high is not None and low > high:
+            raise ValueError('Heart rate minimum exceeds maximum')
+        for value in (self.mean_bpm, self.median_bpm):
+            if value is not None and ((low is not None and value < low) or
+                                      (high is not None and value > high)):
+                raise ValueError('Heart rate statistic outside reported bounds')
+
+
+@dataclass(frozen=True)
+class HeartRateEstimate(ValidatedPayload):
+    behavior: str
+    bpm: float
+    lookback_days: int | None = None
+    relations: tuple[EntityRelation, ...] = ()
+
+    def __post_init__(self):
+        super().__post_init__()
+        _nonnegative(self.bpm)
+        if self.behavior not in ('resting', 'walking'):
+            raise ValueError('Unknown heart rate estimate behavior')
+        if self.lookback_days is not None and self.lookback_days <= 0:
+            raise ValueError('Lookback days must be positive')
+
+    def has_behavior_event(self) -> bool:
+        return any(
+            link.relation == 'assessment_of'
+            and link.target.source and link.target.resource and link.target.upstream_id
+            for link in self.relations
+        )
 
 
 @dataclass(frozen=True)
@@ -412,6 +467,7 @@ class DeviceObservation(ValidatedPayload):
 
 
 ENTITY_TYPES = {
+    'heart_rate': HeartRate, 'heart_rate_estimate': HeartRateEstimate,
     'observation': Observation, 'health_profile': HealthProfile,
     'category_event': CategoryEvent, 'category_interval': CategoryInterval,
     'sleep_episode': SleepEpisode, 'sleep_stage_interval': SleepStageInterval,
@@ -461,6 +517,15 @@ def decode_payload(entity_type: str, payload: dict) -> ValidatedPayload:
     return _decode(ENTITY_TYPES[entity_type], payload)
 
 
+def _projection_time(value: str | None) -> datetime | None:
+    if value is None:
+        return None
+    parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
+    if parsed.tzinfo is None:
+        raise ValueError('Projection timestamps require an offset')
+    return parsed
+
+
 @dataclass(frozen=True)
 class Projection:
     key: str
@@ -480,14 +545,19 @@ class Projection:
             raise ValueError('Projection requires a typed verified origin identity')
         if any(state not in FIELD_STATES for state in self.field_states.values()):
             raise ValueError('Invalid projection field state')
-        from datetime import date, datetime
         if self.reporting_date is not None:
             date.fromisoformat(self.reporting_date)
-        for value in (self.start, self.end):
-            if value is not None:
-                parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
-                if parsed.tzinfo is None:
-                    raise ValueError('Projection timestamps require an offset')
-        if self.start is not None and self.end is not None:
-            if datetime.fromisoformat(self.end.replace('Z', '+00:00')) < datetime.fromisoformat(self.start.replace('Z', '+00:00')):
-                raise ValueError('Projection end precedes start')
+        start, end = _projection_time(self.start), _projection_time(self.end)
+        if start is not None and end is not None and end < start:
+            raise ValueError('Projection end precedes start')
+
+        if isinstance(self.payload, (HeartRate, HeartRateEstimate)):
+            if end is not None and (start is None or end <= start):
+                raise ValueError('Heart rate intervals require positive duration')
+        if isinstance(self.payload, HeartRate):
+            requires_end = self.payload.kind != 'point' and not self.payload.window_open
+            if start is None or requires_end != (end is not None):
+                raise ValueError('Invalid time boundaries for heart rate kind')
+        elif isinstance(self.payload, HeartRateEstimate):
+            if start is None and self.reporting_date is None and not self.payload.has_behavior_event():
+                raise ValueError('Heart rate estimate requires a time, reporting date or behavior event')
