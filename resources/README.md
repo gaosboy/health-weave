@@ -4,6 +4,7 @@ Static project-wide assets live here and are packaged as `core.resources`. Gener
 
 | File / directory | Purpose |
 | --- | --- |
+| [dashboard-zh.html](dashboard-zh.html) | Offline Chinese dashboard template with inline styles and scripts |
 | [oura-registration-zh.html](oura-registration-zh.html) | Chinese offline Oura application-registration guide |
 | [oura-registration.html](oura-registration.html) | English version; the pages link to each other |
 | [oura-registration.css](oura-registration.css) | Shared guide stylesheet |

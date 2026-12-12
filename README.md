@@ -70,6 +70,8 @@ Global options precede the subcommand:
 
 `Account` is the only system account model. `actor_account_id` identifies the caller; `account_id` identifies the data owner. Family members can maintain each other's data. `self` always means the caller. Ordinary health operations require an active caller; only initial account creation can omit it. Other commands include `connect`, `sync`, `recover`, `explain`, `analyze`, and `purge`; see their `--help` output.
 
+Export a private offline Chinese health journal with `health-weave --actor CALLER_ID dashboard --account OWNER_ID --timezone Asia/Shanghai`. The owner defaults to the caller and the time zone to local time. Open the returned HTML file locally with JavaScript enabled. Rerun after synchronization to refresh. Keep the file private.
+
 JSON `ok` indicates whether the call returned normally. Sync jobs also expose `status` and `errors`; failed or partial jobs produce a nonzero CLI exit code.
 
 The default runtime root is `~/.health-weave/record/`. `--runtime-dir` overrides it; relative `--output-dir` paths resolve under that root.

@@ -38,3 +38,11 @@ health-weave --runtime-dir "$PWD/.runtime/demo" demo
 运行根目录默认 `~/.health-weave/record/`，可通过 `--runtime-dir` 指定。渠道授权与健康数据分开存储，原始证据和渠道敏感内容加密。核心库和本地报告依赖文件权限与磁盘保护。数据和测试产物留在运行目录。清理与兼容性规则见[运行数据](../agent-guides/runtime-data-zh.md)。
 
 验证使用合成输入、临时存储及密钥替身。真实平台的授权、同步和运行环境验证须另行授权。系统支持按当前整合器显式离线重算。定时同步、webhook、自动规则迁移和跨源合并不在当前能力范围内。
+
+## 离线健康日志
+
+运行 `health-weave --actor CALLER_ID dashboard --account OWNER_ID --timezone Asia/Shanghai`。省略调用者时使用默认账户，属主默认为调用者，时区默认为本机当地时间（返回 `local`）。全局 `--output-dir` 下的 `<account_id>/dashboard/index.html` 是含健康明文的私有单文件，用支持 JavaScript 的浏览器打开。重新导出刷新，连接清理会移除该属主在已登记输出根下的页面，外部副本需自行管理。
+
+应用逐页读取健康与设备的 `all`，并通过新增的 `ops.health.query(entity='legacy_observation', account_id=..., cursor=...)` 读取旧合成观测。此选择器仅支持完整历史，沿用每页上限和 `coverage.next_cursor`。发布前在写锁内复核数据与覆盖修订，快照过期请重试。成功返回路径、属主、两项修订、时区和最新日期，无日期时为 null。
+
+报告日优先，其余按开始时间归日。样本按显式时间、开始加偏移、记录日期依次回退。区间不按午夜拆分。趋势按日计数或按有效数值取算术平均，括号内显示样本数，缺日不连线。整个快照在内存中构建，浏览器也会加载全部数据。

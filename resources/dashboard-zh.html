@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>健康日志</title>
+<style>
+:root{--paper:#F4F8FC;--ink:#142640;--teal:#077F91;--note:#516782;--line:#D5E2ED}
+*{box-sizing:border-box}
+body{margin:auto;padding:3vw 4vw;max-width:1560px;background:var(--paper);color:var(--ink);
+font:15px/1.65 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+header,nav,.axis,.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-top:5px solid var(--ink);padding:24px 0}
+h1,h2{font-family:"Songti SC",STSong,"Noto Serif CJK SC",serif;margin:0}
+h1{font-size:clamp(32px,4vw,56px);letter-spacing:.08em;line-height:1.35}
+h2{font-size:25px}
+p,small,label,.axis{color:var(--note);font-size:14px;margin:5px 0}
+strong,summary{color:var(--teal)}
+time{display:block;font-size:24px;font-weight:650}
+main{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:3vw}
+section,aside,article,label{min-width:0}
+aside{background:white;border-top:4px solid var(--teal);padding:20px 24px;align-self:start}
+section{padding-top:15px;border-top:1px solid var(--line)}
+select,button{font:inherit;color:var(--ink);background:white;border:1px solid var(--line);border-radius:6px;
+padding:7px;min-height:42px;max-width:100%;cursor:pointer}
+label{flex:1}
+select{width:100%;display:block}
+button:hover,summary:hover{background:var(--paper);color:var(--teal)}
+:focus-visible{outline:3px solid var(--teal);outline-offset:3px}
+nav{margin:12px 0}
+nav label:nth-child(2){flex:1.5}
+article{margin:20px 0 32px}
+b{font-size:18px}
+svg{display:block;width:100%;height:114px;overflow:visible;margin-top:12px;
+background:repeating-linear-gradient(0deg,var(--line) 0 1px,transparent 1px 25%)}
+.plot{margin:0 9px}
+.axis{font:13px ui-monospace,monospace;margin:8px -9px}
+summary{padding:10px 2px;cursor:pointer;font-weight:600}
+details{border-bottom:1px solid var(--line)}
+details[open]>summary{background:var(--paper)}
+dl{margin:0 0 14px;display:grid;grid-template-columns:34% 1fr;font-size:14px}
+dt,dd{padding:3px 0;margin:0}
+dt{color:var(--note)}
+dd{white-space:pre-wrap}
+.values{max-height:220px;overflow:auto;padding:4px}
+.values button{margin:3px;font-size:14px}
+#current{margin-top:32px}
+[hidden]{display:none}
+@media(max-width:800px){
+body{padding:18px}
+main{display:block}
+aside{padding:16px}
+nav{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px}
+nav label:nth-child(2){grid-row:2;grid-column:1/-1}
+.axis{font-size:12px}
+}
+</style>
+<header>
+<div><strong id="owner"></strong><h1>健康日志</h1><p id="zone"></p></div>
+<div id="stamp"><strong>最新记录日</strong><time id="latest"></time></div>
+</header>
+<p id="empty" hidden>暂无带日期的记录。同步数据后，请重新导出健康日志。</p>
+<main id="journal">
+<section>
+<h2>每日趋势</h2>
+<nav aria-label="趋势筛选">
+<label>类别<select id="kind"></select></label>
+<label>指标<select id="metric"></select></label>
+<label>时间范围<select id="range"><option value="0">全部历史</option><option value="30">近 30 天</option><option value="7">近 7 天</option></select></label>
+</nav>
+<p>各图共用日期刻度，右侧竖线标记最新记录日。空白表示无数据。展开每日数值可选择日期。</p>
+<div id="charts"></div>
+</section>
+<aside id="daily">
+<div class="bar"><h2>当日明细</h2><button id="reset">回到最新日</button></div>
+<label>选择记录日期<select id="date"></select></label>
+<p>按类别展开全部记录，连续信号按样本列出。</p>
+<div id="groups"></div>
+</aside>
+</main>
+<section id="current" hidden><h2>当前记录 · 无日期</h2><div id="undated"></div></section>
+<script type="application/json" id="data">@@DATA@@</script>
+<script>
+'use strict'
+const $ = id => document.getElementById(id)
+const model = JSON.parse($('data').textContent)
+function add(parent, tag, text, cls) {
+  const node = document.createElement(tag)
+  if (text !== undefined) node.textContent = text
+  if (cls) node.className = cls
+  parent.append(node)
+  return node
+}
+function group(map,key,create) {
+  if (!map.has(key)) map.set(key,create())
+  return map.get(key)
+}
+const days = new Map(), types = new Map()
+for (const row of model.rows) {
+  const groups = group(days,row.day,()=>new Map())
+  group(groups,row.kind,()=>[]).push(row)
+  if (!row.day) continue
+  const series = group(types,row.kind,()=>new Map())
+  const count = row.kind === '连续信号' ? '样本数' : '记录数'
+  for (const [name,unit,scope,value,identity] of [...row.metrics,[count,'条','全部来源',1]]) {
+    const key = JSON.stringify([name,unit,scope,identity])
+    const line = group(series,key,()=>({name,unit,scope,points:new Map()}))
+    const point = group(line.points,row.day,()=>({sum:0,n:0}))
+    point.sum += value
+    point.n++
+  }
+}
+const dates = Array.from(days.keys()).filter(Boolean).sort()
+const latest = dates.at(-1)
+$('owner').textContent = model.owner + '　／　个人健康记录'
+$('zone').textContent = model.timezone + ' · 优先采用报告日，其余按开始时间归日，信号按采样时间归日。'
+$('empty').hidden = !!latest
+$('stamp').hidden = $('journal').hidden = !latest
+function details(day,container) {
+  container.replaceChildren()
+  for (const [kind,rows] of days.get(day)) {
+    const block = add(container,'details')
+    add(block,'summary',kind+'　'+rows.length+' 条')
+    block.ontoggle = () => {
+      if (!block.open || block.childElementCount > 1) return
+      rows.forEach((row,i)=>{
+        add(block,'p',(i+1)+' / '+rows.length+'　来源 · '+row.source)
+        const list = add(block,'dl')
+        for (const [key,value] of row.fields) {
+          add(list,'dt',key)
+          add(list,'dd',value)
+        }
+      })
+    }
+    block.open = days.get(day).size === 1 && rows.length < 10
+  }
+}
+function show(day) {
+  $('date').value = day
+  details(day,$('groups'))
+}
+function plot(line,first,last) {
+  const {name,unit,scope,points} = line
+  const count = unit === '条'
+  const series = Array.from(points,([day,{sum,n}])=>({day,n,v:count?sum:sum/n}))
+    .filter(p=>Date.parse(p.day)>=first).sort((a,b)=>a.day.localeCompare(b.day))
+  const chart = add($('charts'),'article')
+  const title = add(chart,'div',undefined,'bar')
+  add(title,'b',name+'　'+unit)
+  add(title,'small',count?'每日计数':'每日均值 · 括号内为样本数')
+  add(chart,'p',scope)
+  if (!series.length) {
+    add(chart,'p','此范围内暂无数据')
+    return
+  }
+  const format = p => Number(p.v.toPrecision(10))+' '+unit+(count?'':'（'+p.n+'）')
+  const recent = series.at(-1)
+  add(chart,'strong',recent.day+'　'+format(recent))
+  const extent = add(chart,'small')
+  const area = add(chart,'div',undefined,'plot')
+  const svg = document.createElementNS('http://www.w3.org/2000/svg','svg')
+  area.append(svg)
+  svg.setAttribute('aria-hidden','true')
+  function draw(tag,attrs) {
+    const node = document.createElementNS(svg.namespaceURI,tag)
+    for (const [key,value] of Object.entries(attrs)) node.setAttribute(key,value)
+    svg.append(node)
+    return node
+  }
+  draw('line',{x1:'100%',x2:'100%',y1:0,y2:'100%',stroke:'var(--teal)','stroke-dasharray':'4 3'})
+  const lo = series.reduce((a,p)=>Math.min(a,p.v),Infinity)
+  const hi = series.reduce((a,p)=>Math.max(a,p.v),-Infinity)
+  extent.textContent = '　范围 '+Number(lo.toPrecision(10))+' – '+Number(hi.toPrecision(10))+' '+unit
+  let prev
+  for (const p of series) {
+    const t = Date.parse(p.day)
+    const x = (last===first?100:100*(t-first)/(last-first))+'%'
+    const y = hi===lo?57:102-90*(p.v-lo)/(hi-lo)
+    if (prev && t-prev.t===86400000)
+      draw('line',{x1:prev.x,y1:prev.y,x2:x,y2:y,stroke:'var(--teal)','stroke-width':2})
+    const dot = draw('circle',{cx:x,cy:y,r:4,fill:'var(--teal)'})
+    const tip = document.createElementNS(svg.namespaceURI,'title')
+    tip.textContent = p.day+' '+format(p)
+    dot.append(tip)
+    prev = {x,y,t}
+  }
+  const axis = add(area,'div',undefined,'axis')
+  add(axis,'span',last===first?'':new Date(first).toISOString().slice(0,10))
+  add(axis,'strong','最新 '+latest)
+  const table = add(chart,'details')
+  add(table,'summary','每日数值 · '+series.length+' 天')
+  const values = add(table,'div',undefined,'values')
+  for (const p of series) {
+    add(values,'button',p.day+'　'+format(p)).onclick = ()=>{
+      show(p.day)
+      $('date').focus()
+    }
+  }
+}
+function render() {
+  $('charts').replaceChildren()
+  const last = Date.parse(latest)
+  const range = Number($('range').value)
+  const first = range ? last-(range-1)*86400000 : Date.parse(dates[0])
+  for (const [key,line] of types.get($('kind').value))
+    if (!$('metric').value || $('metric').value===key) plot(line,first,last)
+}
+function choose() {
+  $('metric').replaceChildren(new Option('全部指标',''))
+  for (const [key,line] of types.get($('kind').value))
+    $('metric').add(new Option(line.name+' · '+line.unit+' · '+line.scope,key))
+  render()
+}
+if (latest) {
+  $('latest').textContent = latest
+  for (const day of dates.slice().reverse()) $('date').add(new Option(day,day))
+  for (const kind of types.keys()) $('kind').add(new Option(kind,kind))
+  $('kind').onchange = choose
+  $('range').onchange = $('metric').onchange = render
+  $('date').onchange = event=>show(event.target.value)
+  $('reset').onclick = ()=>show(latest)
+  choose()
+  show(latest)
+}
+if (days.has('')) {
+  $('current').hidden = false
+  details('',$('undated'))
+}
+</script>
+</html>

@@ -396,7 +396,10 @@ class ChannelSyncService:
     def query(self, context, account_id, entity, start=None, end=None, limit=1000, cursor=None, *, devices=False):
         from ..language.health.entities import ENTITY_TYPES, decode_payload
         allowed = {key for key in ENTITY_TYPES if key.startswith('device_') == devices}
-        if entity != 'all' and entity not in allowed:
+        legacy = not devices and entity == 'legacy_observation'
+        if legacy and (start is not None or end is not None):
+            raise HealthError('INVALID_RANGE', 'Legacy export requires the full history')
+        if not legacy and entity != 'all' and entity not in allowed:
             raise HealthError('ENTITY_UNSUPPORTED', 'Unknown unified entity type')
         if type(limit) is not int or not 1 <= limit <= 1000:
             raise HealthError('INVALID_LIMIT', 'Query limit must be between 1 and 1000')
@@ -420,17 +423,26 @@ class ChannelSyncService:
                     after = token['after']
                 except (ValueError, TypeError, KeyError):
                     raise HealthError('INVALID_CURSOR', 'Query cursor does not match this scope or data revision') from None
-            conditions, values = ['account_id=?', 'active=1', 'entity_id>?', 'entity_type IN (' + ','.join('?' for _ in allowed) + ')'], [owner, after, *sorted(allowed)]
-            if entity != 'all':
+            conditions, values = ['account_id=?', 'active=1', 'entity_id>?'], [owner, after]
+            if entity == 'all':
+                conditions.append('entity_type IN (' + ','.join('?' for _ in allowed) + ')')
+                values.extend(sorted(allowed))
+            elif not legacy:
                 conditions.append('entity_type=?')
                 values.append(entity)
             if start is not None:
                 conditions.append(('reporting_date' if kind == 'date' else 'start') + '>=?')
                 conditions.append(('reporting_date' if kind == 'date' else 'start') + '<?')
                 values.extend((start, end))
+            if legacy:
+                table = 'records'
+                columns = ('payload_json', 'lineage_json')
+            else:
+                table = 'unified_records'
+                columns = ('payload_json', 'field_states_json', 'lineage_json')
             rows, used_bytes, more = [], 0, False
-            for row in db.execute('SELECT * FROM unified_records WHERE ' + ' AND '.join(conditions) + ' ORDER BY entity_id LIMIT ?', (*values, limit + 1)):
-                size = sum(len(row[key].encode()) for key in ('payload_json', 'field_states_json', 'lineage_json'))
+            for row in db.execute(f'SELECT * FROM {table} WHERE ' + ' AND '.join(conditions) + ' ORDER BY entity_id LIMIT ?', (*values, limit + 1)):
+                size = sum(len(row[key].encode()) for key in columns)
                 if size > QUERY_PAGE_BYTES:
                     raise HealthError('QUERY_RECORD_TOO_LARGE', 'A unified record exceeds the query byte budget; channel evidence is retained')
                 if len(rows) >= limit or used_bytes + size > QUERY_PAGE_BYTES:
@@ -439,6 +451,10 @@ class ChannelSyncService:
                 rows.append(row)
                 used_bytes += size
             def record(row):
+                if legacy:
+                    from ..language.health.observation import Observation
+                    return HealthRecord(row['entity_id'], owner, row['revision'],
+                                        Observation(**json.loads(row['payload_json'])), json.loads(row['lineage_json']))
                 states = json.loads(row['field_states_json'])
                 state = 'pending' if 'pending' in states.values() else 'unscorable' if 'unscorable' in states.values() else 'complete'
                 if state == 'complete' and row['reporting_date'] and row['reporting_date'] >= datetime.now(utc_timezone.utc).date().isoformat():
@@ -455,4 +471,6 @@ class ChannelSyncService:
                 store = link.channel_store()
                 pending += store.pending_count(connection)
                 channels.extend({'source': connection.source, 'connection_id': connection.connection_id, **coverage} for coverage in store.coverage_entries(connection))
-            return QueryResult(owner, revision[0], revision[1], records, {'scope': 'unified channel projections', 'next_cursor': next_cursor, 'pending_batches': pending, 'channels': channels})
+            scope = 'legacy observations' if legacy else 'unified channel projections'
+            return QueryResult(owner, revision[0], revision[1], records,
+                               {'scope': scope, 'next_cursor': next_cursor, 'pending_batches': pending, 'channels': channels})

@@ -109,6 +109,9 @@ def parser():
     accounts = commands.add_parser('accounts').add_subparsers(dest='account_command', required=True)
     accounts.add_parser('list')
     accounts.add_parser('create').add_argument('display_name')
+    dashboard = commands.add_parser('dashboard', help='Export a private offline Chinese dashboard')
+    dashboard.add_argument('--account', default='self', help='Target Owner Account ID or self')
+    dashboard.add_argument('--timezone', help='IANA timezone (default: system local time)')
     for name in ['connect', 'sync', 'query', 'analyze', 'recover', 'explain', 'purge']:
         command = commands.add_parser(name)
         if name == 'sync':
@@ -176,6 +179,9 @@ def main(argv=None):
                     operation = ops.authorization.status if args.oura_command == 'status' else ops.authorization.recover
                     result = operation('oura', account_id=args.account)
             response = {'ok': True, 'result': result}
+        elif args.command == 'dashboard':
+            from ..dashboard import export_dashboard
+            response = {'ok': True, 'result': export_dashboard(ops, runtime.paths, args.account, args.timezone)}
         elif args.command == 'init':
             response = {'ok': True, 'result': {'runtime_dir': str(runtime.paths.root), 'status': 'ready'}}
         elif args.command == 'demo':
