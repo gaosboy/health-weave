@@ -4,6 +4,10 @@
 
 Load this guide when the main agent assigns you the development role for a specific unit. Read the shared repository rules, the shared workflow, and the current unit documents named in the dispatch. Keep cross-session memory disabled. Use only your own development Session for subsequent rounds in this unit.
 
+## User review before handoff
+
+Send each new or revised document to the main agent with its exact version for user review, including implementation documents and every numbered submission. Address feedback in your development Session and resubmit the revisions for review. Release a document for the next workflow step only after the user explicitly confirms the version. This confirmation is required before the main agent dispatches evaluation of a submission.
+
 ## Implement the unit
 
 1. Read the unit SPEC from the main agent and the frozen evaluation contract from the evaluation agent. Confirm the baseline, assigned scope, and required candidate artifacts. Record spec or contract questions for the main agent in a local handoff document.
@@ -12,4 +16,4 @@ Load this guide when the main agent assigns you the development role for a speci
 
 ## Repair and resubmit
 
-Read the latest evaluation report specified in the dispatch. Address its findings within the active unit using the same development Session. Flag any needed scope or acceptance clarification for the main agent. Rerun relevant checks and write the next numbered submission for independent evaluation. The evaluation agent determines acceptance for that candidate.
+Read the latest user-confirmed evaluation report specified in the dispatch. Address its findings within the active unit using the same development Session. Flag any needed scope or acceptance clarification for the main agent. Rerun relevant checks and send the next numbered submission to the main agent for user review before re-evaluation. The evaluation agent determines acceptance for that candidate.

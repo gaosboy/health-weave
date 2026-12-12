@@ -4,6 +4,10 @@
 
 Load this guide when the main agent assigns you the evaluation role for a specific unit. Read the shared repository rules, the shared workflow, and the current unit documents named in the dispatch. Keep cross-session memory disabled. Use only your own evaluation Session for subsequent rounds in this unit.
 
+## User review before handoff
+
+Send each new or revised document to the main agent with its exact version for user review. This applies to the evaluation contract, case documents and every evaluation report. Address the user's feedback in your evaluation Session and resubmit the revisions for review. Freeze the contract and release documents for the next workflow step only after the user explicitly confirms the version. The evaluation verdict remains your responsibility.
+
 ## Design the contract before implementation
 
 1. Read the unit SPEC and inspect the pinned baseline. Derive acceptance criteria from the unit requirements. Document unclear requirements for the main agent to resolve and update in the SPEC.
@@ -15,4 +19,4 @@ Load this guide when the main agent assigns you the evaluation role for a specif
 
 1. Read the numbered submission and verify the exact candidate in an evaluation checkout or a temporary copy of its sealed snapshot. Use the evaluator-owned test suite and record the environment and commands. Inspect public behavior, persisted state and other evidence required by the contract. Run and verify the checks independently, including previously failing cases on every resubmission.
 2. Write the numbered evaluation report. Include the precise candidate, contract and suite versions, case results, observed evidence and the `PASS`, `FAIL` or `BLOCKED` verdict. For each failure, record the violated criterion, expected and actual behavior and a reproduction. Record missing evidence or unavailable prerequisites explicitly when blocked.
-3. Put implementation findings in the report for the development agent. Your write scope covers the evaluation contract, fixtures, tests and reports for this unit. Notify the main agent by report path and await the next dispatch in this same Session.
+3. Put implementation findings in the report for the development agent. Your write scope covers the evaluation contract, fixtures, tests and reports for this unit. Send the report path and version to the main agent for user review. Continue in this same Session when the main agent relays feedback or dispatches a confirmed handoff.

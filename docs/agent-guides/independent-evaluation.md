@@ -21,20 +21,26 @@ Use a task directory such as `.runtime/dev-work/<task-id>/` and a separate `<uni
 | Unit | `evaluation-contract-v1.md`, owned by the evaluation agent. Record scope, baseline, measurable acceptance criteria, case IDs, exact commands, expected evidence and pass conditions. Keep the executable cases in the referenced suite and record its version or digest. |
 | Unit | `submission-01.md`, owned by the development agent. Record the contract version and digest, exact candidate commit, affected interfaces, development checks and known limitations. If the user requests no commits, use the base, complete patch or snapshot digest and reconstruction steps, including relevant new files. |
 | Unit | `evaluation-01.md`, owned by the evaluation agent. Record the exact candidate, contract and suite versions, environment, commands, per-case results and evidence, findings and overall `PASS`, `FAIL` or `BLOCKED`. |
-| Main only | `dispatch.md`, owned by the main agent. Record per-unit role Session IDs, phase, latest submission and report, and the accepted candidate or blocker. |
+| Main only | `dispatch-state.jsonl`, maintained by the main agent. Append per-unit Session IDs, phase, document paths and confirmed versions, latest submission and report, and the accepted candidate or blocker. |
+
+## User review before dispatch
+
+The main agent presents every new or revised workflow document to the user with its path, version, and any changes to review. Each child sends its drafts and revisions to the main agent for that review. Relay feedback through the local handoff, and resume the author in the same role and phase to refine the draft as needed. Submit each revision for review until the user explicitly confirms the exact version.
+
+Record the confirmation in the dispatch state and use that version in the next handoff. While review is pending, keep the workflow at the current phase. Silence, elapsed time, or an agent's verdict provides no user confirmation. A confirmed evaluation report keeps its recorded verdict.
 
 ## Unit sequence
 
-1. The main agent pins the current baseline in the unit SPEC and starts a fresh evaluation Session. The evaluation agent writes the contract and normal and abnormal cases before development. The contract and test version are recorded before implementation.
-2. The main agent starts a fresh development Session and supplies the unit SPEC and frozen contract. The developer implements the candidate and writes a numbered submission.
-3. The main agent resumes the unit's original evaluation Session with the submission path. That Session evaluates the exact candidate and writes the corresponding report. `PASS` requires evidence for all mandatory cases. A confirmed failure of a mandatory case is `FAIL`. If the evaluation cannot complete because required authorization, evidence or tooling is unavailable and no case has been confirmed to fail, record `BLOCKED`.
-4. On `FAIL`, resume the unit's original development Session with the report. After repair, resume the original evaluation Session with the new submission. Continue until `PASS`. Resolve external blockers before continuing from `BLOCKED`. Advance to the next unit only after the report passes the exact candidate, using that accepted result as the next baseline. Evaluate any subsequent change to an accepted candidate again.
+1. The main agent pins the current baseline in the unit SPEC and gets user confirmation of the plan and unit documents before starting a fresh evaluation Session. The evaluation agent writes the contract and normal and abnormal cases. The main agent presents them for review and records the confirmed contract and case versions before implementation.
+2. The main agent starts a fresh development Session with the user-confirmed unit SPEC and frozen contract. The developer implements the candidate and writes a numbered submission. The main agent presents the submission to the user before dispatching evaluation.
+3. After the user confirms the submission, the main agent resumes the original evaluation Session with its path. That Session evaluates the exact candidate and writes the corresponding report for user review. `PASS` requires evidence for all mandatory cases. A confirmed failure of a mandatory case is `FAIL`. If the evaluation cannot complete because required authorization, evidence or tooling is unavailable and no case has been confirmed to fail, record `BLOCKED`.
+4. On `FAIL`, resume the original development Session with the user-confirmed report. After repair and user confirmation of the new submission, resume the original evaluation Session. Repeat the review and repair loop until the exact candidate receives `PASS` and the user confirms that report. Resolve external blockers before continuing from `BLOCKED`. Use the accepted result as the next unit's baseline. Evaluate any subsequent change to an accepted candidate again.
 
 The main agent records user-approved scope changes in the SPEC. The evaluation agent versions corresponding contract or case changes, records the reason and rechecks affected criteria. Preserve prior failures and reports. If a required Session is lost or its isolation is broken, pause the unit and record the blocker. Any restart of the unit starts both roles afresh from an agreed baseline.
 
 ## Dispatch prompts and Codex operation
 
-Keep dispatch prompts limited to the unit ID, phase, role guide and local input and output paths. Use the following forms with actual paths and round numbers. Use one guide language per role.
+Keep dispatch prompts limited to the unit ID, phase, role guide and local input and output paths. For the next workflow step, supply the user-confirmed input versions. Use the following forms with actual paths and round numbers. Use one guide language per role.
 
 - **Start evaluation.** “Unit `<unit-id>`, evaluation agent, contract design. Load `docs/agent-guides/evaluation-agent.md`. Read `<unit>/unit-spec.md` and write `<unit>/evaluation-contract-v1.md` and its normal and abnormal cases.”
 - **Start development.** “Unit `<unit-id>`, development agent, implementation. Load `docs/agent-guides/development-agent.md`. Read the unit SPEC and evaluation contract under `<unit>`, then write `<unit>/submission-01.md`.”
