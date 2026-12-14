@@ -131,7 +131,8 @@ Field states distinguish `present`, `not_reported`, `explicit_null`, `not_author
 | Unified entity | Oura design input | WHOOP design input | Apple Health / HealthKit design input |
 | --- | --- | --- | --- |
 | HealthProfile and effective-dated characteristics | Personal age/sex and reported height/weight | Profile/body measurements | Characteristics and height/body-mass samples; an actual supplied birth date is distinct from reported age |
-| Observation | Heart rate, sleep physiology, SpO2, temperature deviation, VO2max, cardiovascular age | Resting HR, RMSSD, respiratory rate, SpO2, absolute skin temperature | Quantity samples including HR, resting HR, SDNN, respiratory rate, oxygen saturation, body mass and temperature |
+| HeartRate and HeartRateEstimate | Samples, sleep summaries and resting estimates | Cycle statistics and resting HR | Samples and behavior estimates |
+| Observation | Sleep HRV and respiration, SpO2, temperature deviation, VO2max, cardiovascular age | RMSSD, respiratory rate, SpO2, absolute skin temperature | Quantity samples including SDNN, respiratory rate, oxygen saturation, body mass and temperature |
 | CategoryEvent / CategoryInterval | Tags and classifications where appropriate | Activity/assessment categories | Category samples, including sleep states and mindfulness; future symptoms fit the type pattern |
 | SleepEpisode and SleepStageInterval | Main sleep/naps, durations and staged signals | Sleep/naps, stages and no-data duration | In-bed and sleep-stage category intervals; an episode can be derived with explicit grouping provenance |
 | SleepAssessment | Oura score, efficiency and contributors | Sleep performance, consistency, efficiency and scoring state | Derived assessments only when an explicit algorithm exists; no invented native score |
@@ -142,7 +143,7 @@ Field states distinguish `present`, `not_reported`, `explicit_null`, `not_author
 | WellbeingAssessment | Stress and resilience categories/scores | Platform assessments if supplied | Relevant category/measurement evidence; no assumed equivalent Oura score |
 | MindfulnessSession | Session intervals, mood and linked signals | No invented counterpart | Mindfulness category intervals |
 | Annotation / RestPeriod / SleepRecommendation | Tags, rest mode, bedtime recommendations | Source-defined needs/annotations when available | Relevant category/metadata inputs or explicit derivations; no invented counterpart |
-| SignalSeries / SignalSample | HR/HRV, movement and stage sequences | Only signals actually exposed by future APIs | Irregular/regular quantity or categorical samples and series types |
+| SignalSeries / SignalSample | HRV, motion counts and movement classifications | Only signals actually exposed by future APIs | Irregular/regular quantity or categorical samples and series types |
 | MeasurementGroup and EntityRelation | Sleep/session grouping and linked evaluations | Cycle ↔ sleep ↔ recovery/workout links | Correlation/sample grouping and workout-associated samples |
 | DeviceSnapshot / DeviceObservation | Ring configuration/battery | Device metadata if exposed | Device and producer metadata; device facts remain outside physiological metrics |
 
@@ -176,16 +177,16 @@ All columns below imply complete typed **channel** persistence first. Unsupporte
 | --- | --- | --- |
 | daily_activity | All activity fields, contributors, MET/class series, source date/timestamp and goals | DailyActivity, documented series and activity assessment fields |
 | daily_sleep | Score, contributors, date/timestamp | SleepAssessment |
-| sleep | Full sleep object, physiology, nested readiness, movement/stages/series and ring/algorithm metadata | SleepEpisode, SleepStageInterval, SleepAssessment, physiological Observations and series |
+| sleep | Full sleep object, physiology, nested readiness, movement/stages/series and ring/algorithm metadata | SleepEpisode, SleepStageInterval, SleepAssessment, HeartRate points and summary, main sleep HeartRateEstimate when a minimum exists, HRV and respiratory Observations, HRV and movement series |
 | daily_readiness | Full readiness, contributors and temperature fields | RecoveryAssessment and temperature-deviation Observations |
-| heartrate | Timestamp/unix timestamp, bpm, source | Heart-rate Observations/series with actual context; never automatically resting heart rate |
+| heartrate | Timestamp/unix timestamp, bpm, source | HeartRate point with source context in lineage |
 | daily_spo2 | SpO2 aggregate, disturbance index and source date | SpO2 Observation and documented breathing assessment |
 | daily_cardiovascular_age | Age, pulse-wave velocity and source date | Cardiovascular-age and velocity Observations with verified units |
 | vO2_max | Full VO2 record/date/timestamp | VO2max Observation |
 | workout | Activity, time, kcal, distance, intensity/label/source | WorkoutSession and measurements |
 | daily_stress | Category and stress/recovery durations | WellbeingAssessment |
 | daily_resilience | Category and all contributors | WellbeingAssessment |
-| session | Type, mood, intervals, HR/HRV/motion series | MindfulnessSession, linked Observations/series |
+| session | Type, mood, intervals, HR/HRV/motion series | MindfulnessSession, HeartRate points, HRV and motion series |
 | tag, enhanced_tag | Full codes/text/comments/custom names and dates/times | Annotation with original labels preserved |
 | rest_mode_period | Full period and nested episodes, dates/times and tags | RestPeriod and documented related events |
 | sleep_time | Status, recommendation and date-relative optimal window | SleepRecommendation |

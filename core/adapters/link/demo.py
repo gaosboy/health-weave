@@ -9,7 +9,7 @@ from ...language.models import Candidate, HealthError, safe_id
 
 class DemoLink:
     contract_version = '1'
-    version = '1'
+    version = '2'
     synthetic = True
 
     def __init__(self, paths, archive, *, source='demo'):
@@ -37,9 +37,9 @@ class DemoLink:
         midnight = date.replace(hour=0, minute=0, second=0, microsecond=0)
         date = midnight if date == midnight else midnight + timedelta(days=1)
         while date < end:
-            item = {'id': 'hr-' + date.isoformat(), 'revision': 1,
-                    'metric_id': 'resting_heart_rate', 'value': 60 + ((date.day - 1) % 3) * 10 + (5 if self.source == 'demo-secondary' else 0),
-                    'unit': 'bpm', 'method': 'synthetic', 'start': date.isoformat()}
+            item = {'id': 'steps-' + date.isoformat(), 'revision': 1,
+                    'metric_id': 'step_count', 'value': 60 + ((date.day - 1) % 3) * 10 + (5 if self.source == 'demo-secondary' else 0),
+                    'unit': 'count', 'method': 'synthetic', 'start': date.isoformat()}
             yield self.archive.write(connection, json.dumps({'records': [item]}, sort_keys=True).encode())
             date += timedelta(days=1)
 

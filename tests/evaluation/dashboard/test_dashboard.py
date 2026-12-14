@@ -39,7 +39,9 @@ def examples():
         e.WellbeingAssessment('stress', category='low'), e.MindfulnessSession('breathing', '平静'),
         e.Annotation(text=ATTACK), e.RestPeriod(start_date=DAY),
         e.SleepRecommendation(status='early', recommendation='提前休息'),
-        e.SignalSeries('heart_rate', 'bpm', samples=(
+        e.HeartRate('window_summary', minimum_bpm=48, mean_bpm=63.5),
+        e.HeartRateEstimate('resting', 48),
+        e.SignalSeries('hrv', 'ms', samples=(
             e.SignalSample(0, 51), e.SignalSample(10, 67, timestamp=END),
             e.SignalSample(60, 73), e.SignalSample(75, state='explicit_null'))),
         e.MeasurementGroup('night', (ref,)), e.EntityRelation('contains', ref),
@@ -86,9 +88,9 @@ class Dashboard(unittest.TestCase):
                 states = {'active_energy_kcal': 'not_authorized'} if isinstance(payload, e.DailyActivity) else {}
                 add(f'm{i}', payload, states=states)
             add('current', e.DeviceSnapshot('now', hardware='无日期环'), None, None, None)
-            add('before', e.Observation('heart_rate', 49, 'bpm'), None)
-            add('after', e.Observation('heart_rate', 99, 'bpm'), None, END, None)
-            add('fallback', e.SignalSeries('heart_rate', 'bpm', samples=(e.SignalSample(0, 88),)),
+            add('before', e.Observation('hrv', 49, 'ms'), None)
+            add('after', e.Observation('hrv', 99, 'ms'), None, END, None)
+            add('fallback', e.SignalSeries('hrv', 'ms', samples=(e.SignalSample(0, 88),)),
                 DAY, None, None)
             add('steps', e.DailyActivity(steps=200, quantities=(e.NamedQuantity('goal', 31, 's'),)))
             add('scale', e.SleepAssessment((e.Score('ring', 'sleep', 4, maximum=5),)))
@@ -96,7 +98,7 @@ class Dashboard(unittest.TestCase):
                 ('ring', 'a', 'rest', 'point'), ('watch', 'a', 'rest', 'point'),
                 ('ring', 'b', 'rest', 'point'), ('ring', 'a', 'walk', 'point'),
                 ('ring', 'a', 'rest', 'mean')]):
-                add(f'hr{i}', e.Observation('heart_rate', 101+i, 'bpm', method, agg, context), source=src)
+                add(f'hrv{i}', e.Observation('hrv', 101+i, 'ms', method, agg, context), source=src)
             for i in range(1001):
                 add(f'a{i:04}', e.Annotation(text=f'标签{i:04}'))
                 add(f'd{i:04}', e.DeviceObservation(0.5))
@@ -199,7 +201,7 @@ class Dashboard(unittest.TestCase):
         self.assertTrue(self.legacy_ids <= seen[HealthOperations])
         self.assertTrue({f'a{i:04}' for i in range(1001)} <= seen[HealthOperations])
         self.assertTrue({f'd{i:04}' for i in range(1001)} <= seen[DeviceOperations])
-        self.assertTrue({f'm{i}' for i in range(21)} <= set.union(*seen.values()))
+        self.assertTrue({f'm{i}' for i in range(len(e.ENTITY_TYPES))} <= set.union(*seen.values()))
 
     def test_N4_signal_latest(self):
         self.mixed()

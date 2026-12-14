@@ -20,6 +20,9 @@ sleep_episode=睡眠时段 sleep_stage_interval=睡眠阶段 sleep_assessment=�
 daily_activity=每日活动 physiological_cycle=生理周期 recovery_assessment=恢复评估 wellbeing_assessment=身心评估
 mindfulness_session=正念练习 annotation=标签与笔记 rest_period=休息期 sleep_recommendation=睡眠建议
 signal_series=连续信号 measurement_group=测量组 entity_relation=记录关联 device_snapshot=设备信息 device_observation=设备观测
+heart_rate_estimate=行为心率估计 behavior=行为 resting=静息 walking=步行 lookback_days=回看天数
+bpm=心率 minimum_bpm=最低心率 maximum_bpm=最高心率 mean_bpm=平均心率 median_bpm=心率中位数
+representative_bpm=代表心率 window_open=窗口未关闭 interval_value=区间单值 window_summary=窗口统计
 heart_rate=心率 resting_heart_rate=静息心率 hrv=心率变异性 respiratory_rate=呼吸频率 oxygen_saturation=血氧饱和度
 temperature_deviation=体温偏差 temperature_trend_deviation=体温趋势偏差 skin_temperature=皮肤温度 body_temperature=体温
 body_mass=体重 height=身高 step_count=步数 active_energy=活动消耗 basal_energy=基础消耗 total_energy=总消耗
@@ -48,6 +51,7 @@ deep=深睡 light=浅睡 rem=快速眼动 awake=清醒 breathing=呼吸 stress=�
 happy=开心 quiet=安静 early=偏早 contains=包含 night=夜间 goal=目标 readiness=准备度
 """)
 UNITS = vocabulary("""
+bpm=bpm minimum_bpm=bpm maximum_bpm=bpm mean_bpm=bpm median_bpm=bpm representative_bpm=bpm lookback_days=天
 reported_age=岁 height_m=m weight_kg=kg steps=步 restless_periods=次 efficiency=ratio battery_level=ratio
 sleep_score_delta=分 readiness_score_delta=分 size=号 energy_kcal=kcal active_energy_kcal=kcal total_energy_kcal=kcal
 distance_m=m equivalent_walking_distance_m=m time_in_bed=s awake_time=s latency=s
@@ -80,7 +84,7 @@ def project(record, zone):
     fields, metrics = [], []
     dimensions = [source]
     identity = [source]
-    for key in ('method', 'aggregation', 'context', 'recording_method', 'activity', 'kind',
+    for key in ('method', 'aggregation', 'context', 'recording_method', 'activity', 'kind', 'behavior',
                 'stage', 'algorithm', 'day_boundary', 'intensity', 'domain', 'metric', 'metric_id'):
         if data.get(key) is not None:
             identity.append((key, data[key]))
@@ -144,7 +148,7 @@ def project(record, zone):
     for key, title in [('members', '成员数'), ('relations', '关联数')]:
         if data.get(key):
             fields.append([title, len(data[key])])
-    for key in ('domain', 'value', 'category', 'stage', 'activity', 'kind', 'relation', 'status'):
+    for key in ('domain', 'value', 'category', 'stage', 'activity', 'kind', 'behavior', 'relation', 'status'):
         if isinstance(data.get(key), str):
             metrics.append([f'{label(key)} · {label(data[key])}', '条', scope, 1, [identity, key, data[key]]])
 

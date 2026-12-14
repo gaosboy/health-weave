@@ -1,4 +1,4 @@
-"""Single-source integration, association lookup and atomic replacement."""
+"""Channel integration, association lookup and atomic replacement."""
 from dataclasses import asdict, dataclass
 import json
 from uuid import uuid4

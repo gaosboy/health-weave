@@ -14,7 +14,7 @@ health-weave --runtime-dir "$PWD/.runtime/demo" demo
 
 ## 公共操作
 
-`health.query` 可按 `heart_rate`（采样与窗口统计）和 `heart_rate_estimate`（静息与步行估计）分别读取已写入的 bpm 记录，`all` 包含两类记录，均沿用目标账户范围。详见[心率模型](health-model.md#心率采样统计与行为估计)。本次仅新增模型契约，现有渠道映射、Observation 和历史记录保持原样，未新增估计算法。
+`health.query` 可按 `heart_rate`（采样与窗口统计）和 `heart_rate_estimate`（静息与步行估计）分别读取已写入的 bpm 记录，`all` 包含两类记录，均沿用目标账户范围。详见[心率模型](health-model.md#心率采样统计与行为估计)。Oura 整合器 v2 将直接心率及睡眠、正念数组映射为点，将睡眠平均值与最低值写入同一窗口统计。主睡眠最低值另生成静息估计。Observation 与 SignalSeries 不再承载 bpm，旧记录无转换层。合成演示分析三条步数观测。
 
 | 操作 | 行为 |
 | --- | --- |

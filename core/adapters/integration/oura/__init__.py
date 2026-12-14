@@ -31,15 +31,15 @@ _RULES = {
 class OuraIntegrator:
     contract_version = '1'
     source = 'oura'
-    version = '1'
+    version = '2'
 
     def integrate(self, revision, context):
         resource = revision.resource
         if resource not in _RULES or not isinstance(revision.payload, dict):
             raise HealthError('OURA_INTEGRATION_UNSUPPORTED', 'Unsupported Oura channel record')
         if resource == 'sleep' and revision.payload.get('type') == 'deleted':
-            return IntegrationResult(resource, '1', (), 'deleted')
+            return IntegrationResult(resource, self.version, (), 'deleted')
         record = RecordBuilder(revision)
         _RULES[resource](record)
         outputs = tuple(record.result)
-        return IntegrationResult(resource, '1', outputs, 'mapped' if outputs else 'channel_only')
+        return IntegrationResult(resource, self.version, outputs, 'mapped' if outputs else 'channel_only')

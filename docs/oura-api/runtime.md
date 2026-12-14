@@ -2,7 +2,7 @@
 
 此文记录 Oura 接入的命令、协议和存储细节。共享契约见[运行能力](../design/runtime.md)，字段覆盖见[映射清单](mapping.md)。
 
-Oura Link 组件版本 `4`，渠道 schema `oura-1.43`，整合器版本 `1`。
+Oura Link 组件版本 `4`，渠道 schema `oura-1.43`，整合器、规则及来源模型版本均为 `2`。
 
 ## Oura 绑定和命令行同步
 

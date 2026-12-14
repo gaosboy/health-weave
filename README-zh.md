@@ -16,7 +16,7 @@ python3 -m venv .venv
 .venv/bin/health-weave --runtime-dir "$PWD/.runtime/demo" demo
 ```
 
-也可用 `.venv/bin/python -m core` 加相同参数运行。演示创建两个账户，由其中一个作为发起账户维护另一个的数据，生成三条合成静息心率观测（60、70、80 bpm），以及均值为 70 bpm 的 HTML 报告。重复运行复用演示账户和连接。JSON 输出包含报告绝对路径。
+也可用 `.venv/bin/python -m core` 加相同参数运行。演示创建两个账户，由其中一个作为发起账户维护另一个的数据，生成三条合成步数观测（60、70、80 步），以及均值为 70 步的 HTML 报告。重复运行复用演示账户和连接。JSON 输出包含报告绝对路径。
 
 演示文件密钥仅适用于合成来源。普通运行使用系统 keyring，密钥不可用时失败。核心统一数据库和报告依赖本地权限与磁盘保护，本身不加密；原始归档和 Oura 渠道载荷加密保存。
 
@@ -54,6 +54,8 @@ CLI 同步日期结束值包含当日，公共 Python 范围和日期查询结�
 资源、时间片和游标页严格串行。每页先归档原始字节，完整写入私有 Oura 模型，再映射到强类型统一实体。映射失败保留渠道数据，可用 `recover` 离线恢复。结果区分 `collected_through`、`integrated_through`、待处理数量及逐项目错误；部分或失败返回非零退出码。[映射清单](docs/oura-api/mapping.md)说明仅保留在渠道的字段及映射工作预算。
 
 协助家人时，在命令前使用 `--actor ACTOR_ID`，在 `sync` 后使用 `--account OWNER_ID`；Oura 同步的 `--account ACCOUNT_ID` 选择该 Account 关联的 Oura；省略、空字符串或不带值时选择已配置默认 Account，独立于 `--actor`。显式 `--account self` 仍指调用者。省略调用者时使用已配置默认账户，同步不会新建账户；缺少默认账户或目标未关联 Oura 时明确报错。通用 `sync --source oura` 支持相同的同步选择参数，仍输出 JSON。`query --entity sleep_episode` 或 Python `ops.health.query(...)` 读取统一健康实体；`ops.devices.query(...)` 独立查询设备。模型保留测量方法与上下文，SDNN、RMSSD 和方法未知的 HRV 分开，不混合不同平台评分。WHOOP 和 Apple Health 仅参与模型设计，尚未接入。
+
+用 `query --entity heart_rate` 查询 Oura 心率点和睡眠窗口统计。主睡眠提供最低心率时，还可用 `query --entity heart_rate_estimate` 查询静息估计。步数演示请使用新目录，旧版 BPM 观测与序列没有转换层。
 
 验证使用合成平台与临时存储；真实 Oura 分页、授权和 Token 轮换仍需单独授权联调。本轮不更新消费 SKILL 说明或打包产物。
 
@@ -162,6 +164,6 @@ tests/               # 合成数据回归测试
 
 生成 `dist/health-weave-<version>.skill.zip`，它是 ZIP 归档，包含 `health-weave/` Skill 目录、应用 wheel 和安装助手。将目录解压到 Agent 的 Skill 位置；Agent 按照 `SKILL.md`，在该目录运行 `python3 scripts/install.py` 即可安装，无需源码仓库。安装复用一个 `~/.health-weave/runtime/` 环境，并下载 Python 依赖；记录默认保存在 `~/.health-weave/record/`。
 
-使用说明维护在 `ops/skills/SKILL.md.template` 中；构建时生成 `SKILL.md`，应用与 Skill 版本统一读取 `pyproject.toml`。模板随实际能力同步维护。当前包支持合成来源、同步、查询、报告及个性化数据消费脚本，已支持 Oura 交互授权与 CLI 健康同步；本轮消费 SKILL 说明与产物保持不变，WHOOP 授权尚未实现。构建产物由 Git 忽略。
+使用说明维护在 `ops/skills/SKILL.md.template` 中；构建时生成 `SKILL.md`，应用与 Skill 版本统一读取 `pyproject.toml`。模板随实际能力同步维护。当前包支持合成来源、同步、查询、报告及个性化数据消费脚本，已支持 Oura 交互授权与 CLI 健康同步；WHOOP 授权尚未实现。构建产物由 Git 忽略。
 
 明确获得用户授权后，可运行 `oura diagnose-application --client-id CLIENT_ID`：用已保存凭据分别发起一次表单认证与一次 Basic 认证请求，授权码为合成无效值，不重用用户回调 code；只返回安全状态和错误码，不保存令牌。普通绑定不会自动执行此诊断。

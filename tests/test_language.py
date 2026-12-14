@@ -22,12 +22,12 @@ class LanguageTests(unittest.TestCase):
         self.assertFalse(window.contains('2026-01-02T00:00:00Z'))
 
     def test_observation_keeps_zero_but_rejects_invalid_numbers_and_units(self):
-        self.assertEqual(Observation('resting_heart_rate', 0, 'bpm', 'synthetic', '2026-01-01T00:00:00Z').value, 0)
+        self.assertEqual(Observation('step_count', 0, 'count', 'synthetic', '2026-01-01T00:00:00Z').value, 0)
         for value in [True, math.nan, math.inf, -1, '60']:
             with self.subTest(value=value), self.assertRaises(HealthError):
-                Observation('resting_heart_rate', value, 'bpm', 'synthetic', '2026-01-01T00:00:00Z')
+                Observation('step_count', value, 'count', 'synthetic', '2026-01-01T00:00:00Z')
         with self.assertRaises(HealthError):
-            Observation('resting_heart_rate', 60, 'kcal', 'synthetic', '2026-01-01T00:00:00Z')
+            Observation('step_count', 60, 'kcal', 'synthetic', '2026-01-01T00:00:00Z')
 
     def test_runtime_paths_do_not_depend_on_current_directory(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -39,7 +39,7 @@ class LanguageTests(unittest.TestCase):
     def test_subsecond_time_ranges_compare_instants_not_text(self):
         window = TimeRange('2026-01-01T00:00:00Z', '2026-01-01T00:00:00.500000Z')
         self.assertTrue(window.contains('2026-01-01T00:00:00.250000Z'))
-        item = Observation('resting_heart_rate', 60, 'bpm', 'synthetic', window.start, window.end)
+        item = Observation('step_count', 60, 'count', 'synthetic', window.start, window.end)
         self.assertEqual(item.end, '2026-01-01T00:00:00.500000Z')
 
     def test_runtime_and_output_cannot_live_inside_the_package(self):

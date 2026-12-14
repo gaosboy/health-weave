@@ -23,7 +23,7 @@ For implementation changes, run the relevant tests and the full suite before del
 .venv/bin/health-weave --runtime-dir "$PWD/.runtime/demo" demo
 ```
 
-The synthetic demo reuses its accounts/connection and reports three resting-heart-rate values (60, 70, 80 bpm) with a mean of 70 bpm. Check that the returned HTML report and manifest exist and are usable; generated products remain ignored. Never use real authorization or a default-runtime reset as a smoke check.
+The synthetic demo reuses its accounts/connection and reports three step-count values (60, 70, 80 steps) with a mean of 70 steps. Check that the returned HTML report and manifest exist and are usable; generated products remain ignored. Never use real authorization or a default-runtime reset as a smoke check.
 
 For platform snapshot changes, check the modified specification for valid JSON, local references, and available OpenAPI semantics. Record known specification gaps with the channel references.
 

@@ -15,9 +15,9 @@ From this skill's directory, run `python3 scripts/install.py`. It installs the b
 
 The executable is `~/.health-weave/runtime/bin/health-weave`. The default data root is `~/.health-weave/record/`, with `data/` and `output/` below it. `--runtime-dir` selects a different root; a relative `--output-dir` resolves under that root. Keep runtime records separate from this skill's files.
 
-Run the executable with `--help` and `sources` to inspect actual capabilities. This version provides synthetic `demo` and `demo-secondary` sources, scalar resting-heart-rate and step-count observations, and a resting-heart-rate HTML summary. Oura OAuth account binding is available through the interactive command below. Oura health synchronization and WHOOP authorization are not implemented; do not attempt those operations.
+Run the executable with `--help` and `sources` to inspect actual capabilities. This version provides synthetic `demo` and `demo-secondary` sources, step-count observations, and a step-count HTML summary. Oura OAuth account binding is available through the interactive command below. Oura heart rate points and sleep summaries use `heart_rate`. Main sleep minima supply `heart_rate_estimate` resting estimates. WHOOP authorization is unavailable.
 
-For a synthetic walkthrough, run `health-weave --runtime-dir /path/to/demo-records demo` using the installed executable. It creates two demo accounts, synchronizes 60/70/80 bpm observations, and returns a report path. This command enables demo-only file keys. For subsequent synthetic operations on that root, pass `--demo-keys` before the subcommand.
+For a synthetic walkthrough, run `health-weave --runtime-dir /path/to/demo-records demo` using the installed executable. It creates two demo accounts, synchronizes three observations of 60, 70 and 80 steps, and returns a report path. This command enables demo-only file keys. For subsequent synthetic operations on that root, pass `--demo-keys` before the subcommand.
 
 ## Bind Oura accounts
 

@@ -48,7 +48,7 @@ def _nonnegative(*values):
 
 # Canonical quantities, not platform score names. Signed metrics are deliberate.
 METRIC_UNITS = {
-    'heart_rate': 'bpm', 'resting_heart_rate': 'bpm', 'hrv': 'ms',
+    'hrv': 'ms',
     'respiratory_rate': 'breaths/min', 'oxygen_saturation': 'ratio',
     'temperature_deviation': 'degC', 'temperature_trend_deviation': 'degC',
     'skin_temperature': 'degC', 'body_temperature': 'degC', 'body_mass': 'kg',

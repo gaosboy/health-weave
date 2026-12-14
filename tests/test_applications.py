@@ -32,7 +32,9 @@ class ApplicationTests(unittest.TestCase):
     def test_analysis_and_report_are_owned_versioned_and_cached(self):
         result = self.analyze()
         self.assertEqual(result['analysis']['values']['count'], 3)
-        self.assertEqual(result['analysis']['values']['mean_bpm'], 70)
+        for key, value in [('min_steps', 60), ('mean_steps', 70), ('max_steps', 80)]:
+            self.assertEqual(result['analysis']['values'][key], value)
+            self.assertIn(f'<th>{key}</th><td>{value}', Path(result['path']).read_text())
         self.assertEqual(result['analysis']['actor_account_id'], self.dad.account_id)
         self.assertEqual(result['analysis']['account_id'], self.mom.account_id)
         path = Path(result['path'])
@@ -103,7 +105,7 @@ class ApplicationTests(unittest.TestCase):
             first = subprocess.run(command + ['demo'], capture_output=True, text=True)
             self.assertEqual(first.returncode, 0, first.stderr + first.stdout)
             result = json.loads(first.stdout)['result']
-            self.assertEqual(result['analysis']['analysis']['values']['mean_bpm'], 70)
+            self.assertEqual(result['analysis']['analysis']['values']['mean_steps'], 70)
             report = Path(result['analysis']['path'])
             self.assertTrue(report.is_file())
             query = subprocess.run(command + ['--actor', result['actor_account_id'], 'query', '--account', result['account_id']], capture_output=True, text=True)
