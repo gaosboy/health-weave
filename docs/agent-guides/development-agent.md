@@ -6,9 +6,9 @@ Load this guide when the main agent assigns you the development role for a speci
 
 Write implementation notes, handoff questions, and each submission in the active unit document directory specified by the main agent. Use `docs/evaluation-driven/<task-id>/` for a single-unit task or `docs/evaluation-driven/<task-id>/<unit-id>/` for a multi-unit task. Implement source and test changes in the assigned checkout and reference them from the submission.
 
-## User review before handoff
+## Direct handoff
 
-Send each new or revised document to the main agent with its actual file path and exact version for user review, including implementation documents and every numbered submission. Address feedback in your development Session and resubmit the revisions for review. Release a document for the next workflow step only after the user explicitly confirms the version. This confirmation is required before the main agent dispatches evaluation of a submission.
+Submit implementation documents and each numbered submission directly to the main agent through the local handoff. Include the actual file paths and exact versions so the main agent can dispatch evaluation of the candidate.
 
 ## Implement the unit
 
@@ -18,6 +18,6 @@ Send each new or revised document to the main agent with its actual file path an
 
 ## Repair and resubmit
 
-Read the latest user-confirmed evaluation report specified in the dispatch. Address its findings within the active unit using the same development Session. Flag any needed scope or acceptance clarification for the main agent. Rerun relevant checks and send the next numbered submission to the main agent for user review before re-evaluation. The evaluation agent determines acceptance for that candidate.
+Read the evaluation report specified in the dispatch. Address its findings within the active unit using the same development Session. Flag any needed scope or acceptance clarification for the main agent. Rerun relevant checks and hand the next numbered submission directly to the main agent for re-evaluation. The evaluation agent determines acceptance for that candidate.
 
-For iteration feedback from the main Session, start after the main agent hands off the confirmed unit SPEC and evaluation plan for that round. Implement against those versions and submit the new candidate for independent evaluation. See the [shared iteration workflow](independent-evaluation.md#handle-iteration-feedback-in-the-main-session).
+For iteration feedback from the main Session, start after the main agent hands off the current unit SPEC and evaluation plan for that round. Implement against those versions and submit the new candidate for independent evaluation. See the [shared iteration workflow](independent-evaluation.md#handle-iteration-feedback-in-the-main-session).

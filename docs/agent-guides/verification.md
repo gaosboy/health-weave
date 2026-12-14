@@ -4,7 +4,7 @@
 
 Read when selecting checks or validating a change. Use the [test index](../../tests/README.md) to select focused suites. Verify actual output before claiming success.
 
-For tasks using evaluation-driven mode, define acceptance cases before implementation under the [shared workflow](independent-evaluation.md). Close a unit after the exact candidate receives an independent `PASS` and the user confirms the report. All tasks use the regular checks below according to their impact.
+For tasks using evaluation-driven mode, define acceptance cases before implementation under the [shared workflow](independent-evaluation.md). Close a unit after the evaluation report records an independent `PASS` for the exact candidate. All tasks use the regular checks below according to their impact.
 
 ## Environment and baseline commands
 

@@ -6,9 +6,9 @@ Load this guide when the main agent assigns you the evaluation role for a specif
 
 Write evaluation contracts, case documents, and reports in the active unit document directory specified by the main agent. Use `docs/evaluation-driven/<task-id>/` for a single-unit task or `docs/evaluation-driven/<task-id>/<unit-id>/` for a multi-unit task. Keep executable tests and fixtures at their approved source paths and reference them from the evaluation documents.
 
-## User review before handoff
+## Direct handoff
 
-Send each new or revised document to the main agent with its actual file path and exact version for user review. This applies to the evaluation contract, case documents and every evaluation report. Address the user's feedback in your evaluation Session and resubmit the revisions for review. Freeze the contract and release documents for the next workflow step only after the user explicitly confirms the version. The evaluation verdict remains your responsibility.
+Freeze the evaluation contract and cases before implementation. Submit those documents, iteration reviews, and every evaluation report directly to the main agent through the local handoff. Include the actual file paths and exact versions so the main agent can dispatch the next step. The evaluation verdict remains your responsibility.
 
 ## Design the contract before implementation
 
@@ -19,10 +19,10 @@ Send each new or revised document to the main agent with its actual file path an
 
 ## Review iteration feedback before development
 
-When the main agent hands off user feedback and confirmed scope, check whether the current evaluation plan covers the change. Record the version and reason for reuse, or submit a revised contract and affected normal and abnormal cases for confirmation. Use the confirmed plan to independently evaluate the new candidate. See the [shared iteration workflow](independent-evaluation.md#handle-iteration-feedback-in-the-main-session).
+When the main agent hands off user feedback and its scope, check whether the current evaluation plan covers the change. Record the version and reason for reuse, or version the revised contract and affected normal and abnormal cases. Hand off the outcome directly and use those versions to independently evaluate the new candidate. See the [shared iteration workflow](independent-evaluation.md#handle-iteration-feedback-in-the-main-session).
 
 ## Evaluate or re-evaluate a candidate
 
 1. Read the numbered submission and verify the exact candidate in an evaluation checkout or a temporary copy of its sealed snapshot. Use the evaluator-owned test suite and record the environment and commands. Inspect public behavior, persisted state and other evidence required by the contract. Run and verify the checks independently, including previously failing cases on every resubmission.
 2. Write the numbered evaluation report. Include the precise candidate, contract and suite versions, case results, observed evidence and the `PASS`, `FAIL` or `BLOCKED` verdict. For each failure, record the violated criterion, expected and actual behavior and a reproduction. Record missing evidence or unavailable prerequisites explicitly when blocked.
-3. Put implementation findings in the report for the development agent. Your write scope covers the evaluation contract, fixtures, tests and reports for this unit. Send the report path and version to the main agent for user review. Continue in this same Session when the main agent relays feedback or dispatches a confirmed handoff.
+3. Put implementation findings in the report for the development agent. Your write scope covers the evaluation contract, fixtures, tests and reports for this unit. Send the report path and version directly to the main agent. Continue in this same Session when the main agent dispatches the next evaluation round.
