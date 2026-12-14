@@ -1,5 +1,6 @@
 """Oura integration rules for events."""
 from ....language.health.entities import Annotation, MindfulnessSession, RestEpisode, RestPeriod
+from .heart_rate import sample_points
 from .builder import _instant
 
 
@@ -8,7 +9,7 @@ def session(record):
     add = record.add
     series = record.series
     add('primary', 'mindfulness_session', MindfulnessSession(data.get('type', 'unknown'), mood=data.get('mood')))
-    series('heart_rate', 'heart_rate', 'bpm', context='mindfulness')
+    sample_points(record)
     series('heart_rate_variability', 'hrv', 'ms', context='mindfulness')
     series('motion_count', 'motion_count', 'count', context='mindfulness')
 

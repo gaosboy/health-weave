@@ -24,7 +24,7 @@ Adapters and applications assemble their extensions in their respective `plugins
 
 Link persists complete channel data. Language defines the independent unified health and device model. Applications access unified records via ToolChain. Preserve source evidence, field states, measurement semantics, units, and conversion rules.
 
-The channel sequence is archive → channel revisions and pending work → integrator → unified records, associations and receipt → acknowledge pending work. The framework maps a single committed channel record to its own typed outputs, each with one source. Stable record and child keys determine replacement and withdrawal. Collection and integration coverage are tracked separately.
+The channel sequence is archive → channel revisions and pending work → integrator → unified records, associations and receipt → acknowledge pending work. Committed revisions trigger typed outputs with field lineage. Stable record and child keys determine replacement and withdrawal. Collection and integration coverage are tracked separately.
 
 Version interface and schema changes explicitly. Unsupported persisted health schemas must fail with a clear error. Keep account, connection, and authorization state intact during an explicit health-data reset.
 

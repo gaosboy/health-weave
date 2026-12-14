@@ -1,6 +1,7 @@
 """Oura integration rules for sleep."""
 from itertools import groupby
 from ....language.health.entities import RecoveryAssessment, SleepAssessment, SleepEpisode, SleepRecommendation, SleepStageInterval
+from .heart_rate import sample_points, sleep_statistics
 from .builder import _READINESS_CONTRIBUTORS, _SLEEP_CONTRIBUTORS, _contributors, _score, _shift
 
 
@@ -29,8 +30,6 @@ def sleep(record):
             value_path='efficiency', original_unit='percent', formula='value / 100')
     for path, metric, unit, aggregation in (
         ('average_breath', 'respiratory_rate', 'breaths/min', 'mean'),
-        ('average_heart_rate', 'heart_rate', 'bpm', 'mean'),
-        ('lowest_heart_rate', 'heart_rate', 'bpm', 'minimum'),
         ('average_hrv', 'hrv', 'ms', 'mean')):
         observation(path, metric, unit, aggregation=aggregation, context='sleep')
     readiness = data.get('readiness')
@@ -40,7 +39,8 @@ def sleep(record):
             paths=['readiness.score'] + ['readiness.contributors.' + key for key in _READINESS_CONTRIBUTORS])
         observation('readiness.temperature_deviation', 'temperature_deviation', 'degC', context='sleep')
         observation('readiness.temperature_trend_deviation', 'temperature_trend_deviation', 'degC', context='sleep')
-    series('heart_rate', 'heart_rate', 'bpm', context='sleep')
+    sleep_statistics(record)
+    sample_points(record)
     series('hrv', 'hrv', 'ms', context='sleep')
     categories('movement_30_sec', 'movement_class', dict(zip('1234', ('no_motion', 'restless', 'tossing_turning', 'active'))), 30, start)
     # Both primary resolutions retain their method; neither is added to episode totals.

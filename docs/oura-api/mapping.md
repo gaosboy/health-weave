@@ -1,8 +1,12 @@
 # Oura unified mapping inventory
 
-Oura integrator `1` targets preserved OpenAPI snapshot `1.43` (API `2.0`). This inventory classifies every snapshot leaf for all 19 resources. Channel persistence retains the complete source object before mapping, including unknown additive fields. The integrator reads immutable committed channel revisions; original snapshots remain unchanged.
+Oura integrator `2` targets preserved OpenAPI snapshot `1.43` (API `2.0`). This inventory classifies every snapshot leaf for all 19 resources. Channel persistence retains the complete source object before mapping, including unknown additive fields. The integrator reads immutable committed channel revisions; original snapshots remain unchanged.
 
 A mapped classification describes supported source encodings. `mapping_coverage()` additionally reports unknown field paths and fields whose values cannot be decoded. Undecodable strings or sample encodings remain channel-only and do not fabricate measurements. Explicit source deletion (`sleep.type=deleted`) withdraws all mapped children; an empty collection is never deletion evidence.
+
+HeartRate points preserve the direct source scene (including rest) or use the original sleep/session array index as the child identity. Nulls consume time and decoding budget without creating points. Zero is valid. Invalid heart rate values or timing fail integration and leave committed revisions pending.
+
+One closed HeartRate window per sleep carries available mean_bpm and minimum_bpm with independent field states. Only long_sleep with a minimum yields a resting HeartRateEstimate. Its assessment_of points to the episode and derived_from to the summary. Readiness contributors remain native scores.
 
 SignalSeries payloads contain at most 256 typed SignalSample values. Chunks have stable source child keys and parent SourceReference links. Numeric sample nulls stay explicit nulls. Movement and activity classifications retain source methods; sleep-stage streams retain distinct 30-second and 5-minute methods, and neither is added to episode durations. The transitional app sleep-stage string remains channel-only. HRV method is `oura_unknown`; SDNN and RMSSD remain separate. Native resilience contributors retain an Oura-specific unit because the snapshot does not document a common score scale.
 
@@ -98,7 +102,7 @@ Source schema: `PublicModifiedSleepModel`.
 | --- | --- | --- |
 | `id` | metadata | Immutable source identity or redundant source time retained in channel evidence and lineage. |
 | `average_breath` | mapped | Sleep-related Observation with mean/minimum aggregation; HRV method explicitly oura_unknown. |
-| `average_heart_rate` | mapped | Sleep-related Observation with mean/minimum aggregation; HRV method explicitly oura_unknown. |
+| `average_heart_rate` | mapped | HeartRate sleep window summary. The long_sleep minimum also supplies a resting HeartRateEstimate. |
 | `average_hrv` | mapped | Sleep-related Observation with mean/minimum aggregation; HRV method explicitly oura_unknown. |
 | `awake_time` | mapped | SleepEpisode duration, kind or algorithm field; stage totals are never summed with in-bed duration. |
 | `bedtime_end` | mapped | Source time/offset lineage and actual event interval when an offset is supplied; daily dates remain dates. |
@@ -109,7 +113,7 @@ Source schema: `PublicModifiedSleepModel`.
 | `latency` | mapped | SleepEpisode duration, kind or algorithm field; stage totals are never summed with in-bed duration. |
 | `light_sleep_duration` | mapped | SleepEpisode duration, kind or algorithm field; stage totals are never summed with in-bed duration. |
 | `low_battery_alert` | channel_only | Sleep-specific device alert without a dated battery measurement. |
-| `lowest_heart_rate` | mapped | Sleep-related Observation with mean/minimum aggregation; HRV method explicitly oura_unknown. |
+| `lowest_heart_rate` | mapped | HeartRate sleep window summary. The long_sleep minimum also supplies a resting HeartRateEstimate. |
 | `movement_30_sec` | mapped | SignalSeries and SignalSample in separate chunks of at most 256 samples, with source-child parent reference. |
 | `period` | channel_only | ECore internal period identifier; source identity remains on revision lineage. |
 | `readiness_score_delta` | mapped | SleepAssessment efficiency ratio or signed native score delta linked to SleepEpisode. |
@@ -125,9 +129,9 @@ Source schema: `PublicModifiedSleepModel`.
 | `type` | mapped | SleepEpisode duration, kind or algorithm field; stage totals are never summed with in-bed duration. |
 | `ring_id` | channel_only | Deprecated nullable opaque ring identifier; no reliable device relationship. |
 | `app_sleep_phase_5_min` | channel_only | Transitional app-aligned duplicate encoding; primary stage streams retain their own methods. |
-| `heart_rate.interval` | mapped | SignalSeries and SignalSample in separate chunks of at most 256 samples, with source-child parent reference. |
-| `heart_rate.items[]` | mapped | SignalSeries and SignalSample in separate chunks of at most 256 samples, with source-child parent reference. |
-| `heart_rate.timestamp` | mapped | SignalSeries and SignalSample in separate chunks of at most 256 samples, with source-child parent reference. |
+| `heart_rate.interval` | mapped | HeartRate points at timestamp plus original index times interval, linked to the parent event. |
+| `heart_rate.items[]` | mapped | HeartRate points at timestamp plus original index times interval, linked to the parent event. |
+| `heart_rate.timestamp` | mapped | HeartRate points at timestamp plus original index times interval, linked to the parent event. |
 | `hrv.interval` | mapped | SignalSeries and SignalSample in separate chunks of at most 256 samples, with source-child parent reference. |
 | `hrv.items[]` | mapped | SignalSeries and SignalSample in separate chunks of at most 256 samples, with source-child parent reference. |
 | `hrv.timestamp` | mapped | SignalSeries and SignalSample in separate chunks of at most 256 samples, with source-child parent reference. |
@@ -152,8 +156,8 @@ Source schema: `PublicHeartRateRow`.
 | --- | --- | --- |
 | `timestamp` | mapped | Source time/offset lineage and actual event interval when an offset is supplied; daily dates remain dates. |
 | `timestamp_unix` | metadata | Immutable source identity or redundant source time retained in channel evidence and lineage. |
-| `bpm` | mapped | Observation with canonical metric/unit, aggregation and context; SpO2 percent divides by 100 with formula lineage. |
-| `source` | mapped | Observation with canonical metric/unit, aggregation and context; SpO2 percent divides by 100 with formula lineage. |
+| `bpm` | mapped | HeartRate point at timestamp with source context in lineage. |
+| `source` | mapped | HeartRate point at timestamp with source context in lineage. |
 
 ## daily_spo2
 
@@ -242,9 +246,9 @@ Source schema: `PublicSession`.
 | `mood` | mapped | MindfulnessSession kind or source mood; related signals remain independent bounded entities. |
 | `start_datetime` | mapped | Source time/offset lineage and actual event interval when an offset is supplied; daily dates remain dates. |
 | `type` | mapped | MindfulnessSession kind or source mood; related signals remain independent bounded entities. |
-| `heart_rate.interval` | mapped | SignalSeries and SignalSample in separate chunks of at most 256 samples, with source-child parent reference. |
-| `heart_rate.items[]` | mapped | SignalSeries and SignalSample in separate chunks of at most 256 samples, with source-child parent reference. |
-| `heart_rate.timestamp` | mapped | SignalSeries and SignalSample in separate chunks of at most 256 samples, with source-child parent reference. |
+| `heart_rate.interval` | mapped | HeartRate points at timestamp plus original index times interval, linked to the parent event. |
+| `heart_rate.items[]` | mapped | HeartRate points at timestamp plus original index times interval, linked to the parent event. |
+| `heart_rate.timestamp` | mapped | HeartRate points at timestamp plus original index times interval, linked to the parent event. |
 | `heart_rate_variability.interval` | mapped | SignalSeries and SignalSample in separate chunks of at most 256 samples, with source-child parent reference. |
 | `heart_rate_variability.items[]` | mapped | SignalSeries and SignalSample in separate chunks of at most 256 samples, with source-child parent reference. |
 | `heart_rate_variability.timestamp` | mapped | SignalSeries and SignalSample in separate chunks of at most 256 samples, with source-child parent reference. |

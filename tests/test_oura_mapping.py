@@ -31,9 +31,9 @@ class PublicEntitiesTests(unittest.TestCase):
     def test_signed_temperature_zero_and_metric_specific_validation(self):
         self.assertEqual(Observation('temperature_deviation', -0.4, 'degC').value, -0.4)
         self.assertEqual(Observation('step_count', 0, 'count', aggregation='interval_sum').value, 0)
-        for args in [('oxygen_saturation', 1.1, 'ratio'), ('heart_rate', -1, 'bpm'),
-                     ('heart_rate', float('nan'), 'bpm'), ('heart_rate', True, 'bpm'),
-                     ('heart_rate', 60, 'ms')]:
+        for args in [('oxygen_saturation', 1.1, 'ratio'), ('hrv', -1, 'ms'),
+                     ('hrv', float('nan'), 'ms'), ('hrv', True, 'ms'),
+                     ('hrv', 60, 'bpm'), ('heart_rate', 60, 'bpm')]:
             with self.subTest(args=args), self.assertRaises(ValueError):
                 Observation(*args)
 
@@ -60,12 +60,28 @@ class PublicEntitiesTests(unittest.TestCase):
         signal = SignalSeries('hrv', 'ms', 'sdnn', samples=(SignalSample(0, 20), SignalSample(1, None, state='explicit_null')))
         self.assertEqual(decode_payload('signal_series', asdict(signal)), signal)
         with self.assertRaises(ValueError):
-            SignalSeries('heart_rate', 'bpm', samples=tuple(SignalSample(i, 60) for i in range(257)))
+            SignalSeries('hrv', 'ms', samples=tuple(SignalSample(i, 60) for i in range(257)))
         with self.assertRaises(ValueError):
             SignalSample(0, {'raw': 'value'})
 
 
 class OuraMappingTests(unittest.TestCase):
+    def test_main_sleep_zero_minimum_is_traceable_even_without_mean(self):
+        data = dict(id='night', type='long_sleep', lowest_heart_rate=0,
+                    bedtime_start='2026-01-01T21:00:00Z', bedtime_end='2026-01-02T05:00:00Z')
+        episode, summary, estimate = map_revision(revision('sleep', data))
+        self.assertEqual(summary.field_states['mean_bpm'], 'not_reported')
+        self.assertEqual(summary.lineage['minimum_bpm']['path'], '/lowest_heart_rate')
+        self.assertEqual((estimate.payload.behavior, estimate.payload.bpm), ('resting', 0))
+        self.assertEqual({r.relation: r.target.child_key for r in estimate.payload.relations},
+                         {'assessment_of': episode.key, 'derived_from': summary.key})
+
+    def test_invalid_heart_rate_inputs_fail_mapping(self):
+        data = dict(timestamp='2026-01-01T00:00:00Z', source='awake', bpm=60)
+        for override in (dict(source=None), dict(timestamp=1), dict(bpm=True), dict(bpm=-1)):
+            with self.subTest(override=override), self.assertRaises(ValueError):
+                map_revision(revision('heartrate', data | override))
+
     def test_daily_zero_null_missing_and_native_score_do_not_become_physiology(self):
         mapped = map_revision(revision('daily_readiness', dict(id='r', day='2026-01-01', score=None,
                               contributors={'resting_heart_rate': 88}, temperature_deviation=-0.3)))
@@ -98,6 +114,7 @@ class OuraMappingTests(unittest.TestCase):
         data = dict(id='sleep', day='2026-01-02', type='long_sleep', time_in_bed=900,
                     bedtime_start='2026-01-01T23:00:00+08:00', bedtime_end='2026-01-01T23:15:00+08:00',
                     average_hrv=30, efficiency=90, sleep_phase_30_sec='1124', movement_30_sec='1234',
+                    hrv={'interval': 5, 'timestamp': '2026-01-01T23:00:00+08:00', 'items': [60, None] + [61]*299},
                     heart_rate={'interval': 5, 'timestamp': '2026-01-01T23:00:00+08:00', 'items': [60, None] + [61]*299})
         result = map_revision(revision('sleep', data))
         self.assertTrue(any(p.entity_type == 'sleep_episode' and p.payload.kind == 'long_sleep' for p in result))
@@ -105,7 +122,10 @@ class OuraMappingTests(unittest.TestCase):
         self.assertEqual(hrv.method, 'oura_unknown')
         stages = [p for p in result if p.entity_type == 'sleep_stage_interval']
         self.assertEqual([(p.payload.stage, p.payload.duration_seconds) for p in stages], [('deep', 60), ('light', 30), ('awake', 30)])
-        series = [p.payload for p in result if p.entity_type == 'signal_series' and p.payload.metric == 'heart_rate']
+        series = [p.payload for p in result if p.entity_type == 'signal_series' and p.payload.metric == 'hrv']
+        points = [p for p in result if p.entity_type == 'heart_rate']
+        self.assertEqual(len(points), 300)
+        self.assertEqual(points[1].start, '2026-01-01T23:00:10+08:00')
         self.assertEqual([len(s.samples) for s in series], [256, 45])
         self.assertEqual(series[0].samples[1].state, 'explicit_null')
         self.assertEqual(series[1].samples[0].offset_seconds, 1280)
@@ -124,9 +144,9 @@ class OuraMappingTests(unittest.TestCase):
         self.assertEqual(spo2.payload.value, .975)
         self.assertEqual(spo2.lineage['value']['formula'], 'value / 100')
         hr = map_revision(revision('heartrate', dict(timestamp='2026-01-01T00:00:00Z', bpm=60, source='rest')))[0]
-        self.assertEqual(hr.payload.metric, 'heart_rate')
-        self.assertEqual(hr.payload.context, 'rest')
-        self.assertNotEqual(hr.payload.metric, 'resting_heart_rate')
+        self.assertEqual(hr.entity_type, 'heart_rate')
+        self.assertEqual(hr.lineage['context']['value'], 'rest')
+        self.assertEqual((hr.payload.kind, hr.payload.bpm), ('point', 60))
 
     def test_all_resources_produce_validated_public_payloads_without_raw_escape_hatch(self):
         cases = {
@@ -222,12 +242,12 @@ class MappingSemanticRegressions(unittest.TestCase):
 
 class OriginProjectionTests(unittest.TestCase):
     def test_verified_origin_crosses_projection_boundary_as_typed_identity(self):
-        from core.language.health.entities import OriginIdentity
+        from core.language.health.entities import HeartRate, OriginIdentity
         origin = OriginIdentity('oura', 'heartrate', 'original-id', 'bpm')
-        p = Projection('bpm', 'observation', Observation('heart_rate', 60, 'bpm'), origin_identity=origin)
+        p = Projection('point', 'heart_rate', HeartRate('point', 60), start='2026-01-01T00:00:00Z', origin_identity=origin)
         self.assertEqual(asdict(p)['origin_identity']['upstream_id'], 'original-id')
         with self.assertRaises(ValueError):
-            Projection('bpm', 'observation', p.payload, origin_identity={'raw': 'payload'})
+            Projection('point', 'heart_rate', p.payload, start=p.start, origin_identity={'raw': 'payload'})
 
 class MappingBudgetTests(unittest.TestCase):
     def test_alternating_stage_budget_fails_before_projection_construction(self):
@@ -278,7 +298,8 @@ class NormalRecordBudgetTests(unittest.TestCase):
         stages = [p for p in mapped if p.entity_type == 'sleep_stage_interval']
         series = [p for p in mapped if p.entity_type == 'signal_series']
         self.assertEqual(len(stages),3168)
-        self.assertEqual(sum(len(p.payload.samples) for p in series),3168)
+        self.assertEqual(sum(len(p.payload.samples) for p in series),2880)
+        self.assertEqual(sum(p.entity_type == 'heart_rate' for p in mapped), 288)
         self.assertEqual(stages[-1].end,'2026-01-02T00:00:00+00:00')
 
 

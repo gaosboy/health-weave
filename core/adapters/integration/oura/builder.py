@@ -64,7 +64,13 @@ def _destination(resource, path):
         return 'Source reporting date and optional typed period/end-date fields; never fabricated UTC instants.'
     if path in ('timestamp', 'bedtime_start', 'bedtime_end', 'start_datetime', 'end_datetime', 'start_time', 'end_time'):
         return 'Source time/offset lineage and actual event interval when an offset is supplied; daily dates remain dates.'
-    if root in ('heart_rate', 'hrv', 'heart_rate_variability', 'motion_count', 'met', 'class_5_min', 'movement_30_sec'):
+    if resource == 'heartrate':
+        return 'HeartRate point at timestamp with source context in lineage.'
+    if root == 'heart_rate':
+        return 'HeartRate points at timestamp plus original index times interval, linked to the parent event.'
+    if root in ('average_heart_rate', 'lowest_heart_rate'):
+        return 'HeartRate sleep window summary. The long_sleep minimum also supplies a resting HeartRateEstimate.'
+    if root in ('hrv', 'heart_rate_variability', 'motion_count', 'met', 'class_5_min', 'movement_30_sec'):
         return 'SignalSeries and SignalSample in separate chunks of at most 256 samples, with source-child parent reference.'
     if root in ('sleep_phase_30_sec', 'sleep_phase_5_min'):
         return 'SleepStageInterval with source method, source code, duration and actual interval; unknown codes remain channel-only.'
@@ -77,12 +83,12 @@ def _destination(resource, path):
             return 'Signed Celsius temperature-deviation Observation; distinct from absolute temperature.'
         return 'SleepAssessment or RecoveryAssessment native Oura Score/contributor Score; null and missing remain distinct.'
     if resource == 'sleep':
-        if root in ('average_breath', 'average_heart_rate', 'lowest_heart_rate', 'average_hrv'):
+        if root in ('average_breath', 'average_hrv'):
             return 'Sleep-related Observation with mean/minimum aggregation; HRV method explicitly oura_unknown.'
         if root in ('efficiency', 'sleep_score_delta', 'readiness_score_delta'):
             return 'SleepAssessment efficiency ratio or signed native score delta linked to SleepEpisode.'
         return 'SleepEpisode duration, kind or algorithm field; stage totals are never summed with in-bed duration.'
-    if resource in ('heartrate', 'daily_spo2', 'daily_cardiovascular_age', 'vO2_max'):
+    if resource in ('daily_spo2', 'daily_cardiovascular_age', 'vO2_max'):
         return 'Observation with canonical metric/unit, aggregation and context; SpO2 percent divides by 100 with formula lineage.'
     if resource == 'workout':
         return 'WorkoutSession named field; kcal/distance also project linked interval-sum Observations.'
@@ -171,6 +177,8 @@ def _state(payload, path):
 def _instant(value):
     if value is None:
         return None
+    if not isinstance(value, str):
+        raise ValueError('Invalid Oura timestamp')
     parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
     # LocalDateTime (enhanced tags) does not promise an offset. Never invent one.
     return value if parsed.tzinfo is not None else None
@@ -219,7 +227,10 @@ def _preflight_budget(resource, data):
     fixed_projections = 1
     if resource == 'sleep':
         fixed_projections += int(any(key in data for key in ('efficiency','sleep_score_delta','readiness_score_delta')))
-        fixed_projections += sum(data.get(key) is not None for key in ('average_breath','average_heart_rate','lowest_heart_rate','average_hrv'))
+        fixed_projections += sum(data.get(key) is not None for key in ('average_breath', 'average_hrv'))
+        minimum = data.get('lowest_heart_rate')
+        fixed_projections += int(minimum is not None or data.get('average_heart_rate') is not None)
+        fixed_projections += int(minimum is not None and data.get('type') == 'long_sleep')
         readiness = data.get('readiness')
         if isinstance(readiness, dict):
             fixed_projections += 1 + sum(readiness.get(key) is not None for key in ('temperature_deviation','temperature_trend_deviation'))
@@ -239,7 +250,10 @@ def _preflight_budget(resource, data):
         if isinstance(value, dict) and isinstance(value.get('items'), list):
             count = len(value['items'])
             samples += count
-            variable_projections += (count + MAX_SIGNAL_SAMPLES - 1) // MAX_SIGNAL_SAMPLES
+            if key == 'heart_rate':
+                variable_projections += sum(item is not None for item in value['items'])
+            else:
+                variable_projections += (count + MAX_SIGNAL_SAMPLES - 1) // MAX_SIGNAL_SAMPLES
     for key in ('sleep_phase_30_sec', 'sleep_phase_5_min', 'movement_30_sec', 'class_5_min'):
         value = data.get(key)
         if not isinstance(value, str):
@@ -276,7 +290,7 @@ class RecordBuilder:
             'revision': revision.revision, 'acquisition_sequence': revision.acquisition_sequence,
             'archive_id': revision.archive_id, 'payload_hash': revision.payload_hash,
             'channel_schema_version': CHANNEL_SCHEMA_VERSION,
-            'model_version': '1',
+            'model_version': '2',
             'source_timestamp': data.get('timestamp'),
             'source_offsets': {key: value for key, value in data.items() if key in ('bedtime_start', 'bedtime_end', 'start_datetime', 'end_datetime', 'start_time', 'end_time')},
         }
@@ -302,7 +316,7 @@ class RecordBuilder:
         self.result, self.parent = result, parent
 
     def add(self, child, kind, payload, *, begin=_DEFAULT, finish=_DEFAULT, paths=None, value_path=None,
-            original_unit=None, formula=None):
+            original_unit=None, formula=None, evidence=None):
         resource = self.resource
         data = self.data
         day = self.day
@@ -328,6 +342,9 @@ class RecordBuilder:
             'sleep_episode': {'kind': ('type', None), 'algorithm': ('sleep_algorithm_version', None)},
             'annotation': {'local_start_time': ('start_time', None), 'local_end_time': ('end_time', None)},
         }
+        if kind == 'heart_rate' and payload.kind == 'window_summary':
+            aliases[kind] = {'mean_bpm': ('average_heart_rate', 'bpm'),
+                             'minimum_bpm': ('lowest_heart_rate', 'bpm')}
         for public_field, (path, unit) in aliases.get(kind, {}).items():
             states[public_field] = _state(data, path)
             lineage[public_field] = {'path': '/' + path, **source}
@@ -339,6 +356,8 @@ class RecordBuilder:
                 lineage['value']['original_unit'] = original_unit
             if formula:
                 lineage['value']['formula'] = formula
+        if evidence:
+            lineage.update(evidence)
         result.append(Projection(f'{resource}:{child}', kind, payload, begin, finish, day, states, lineage))
 
     def observation(self, path, metric, unit, method='oura_unknown', aggregation='mean', context=None, factor=1, original_unit=None, formula=None):

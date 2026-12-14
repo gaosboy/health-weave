@@ -41,7 +41,7 @@ class JournalTests(unittest.TestCase):
             self.assertEqual(sorted(r['metrics'][0][3] for r in data['rows']), [60, 70, 80])
 
     def test_sample_offset_crosses_dst_and_explicit_time_wins(self):
-        series = SignalSeries('heart_rate', 'bpm', samples=(
+        series = SignalSeries('hrv', 'ms', samples=(
             SignalSample(23*3600, 0), SignalSample(24*3600, timestamp='2026-03-08T07:00:00Z',
                                                   state='explicit_null')))
         record = HealthRecord('id', 'owner', 1, series, {}, 'signal_series',

@@ -1,6 +1,6 @@
 # Channel integrator implementation plan
 
-**Goal** — Give each channel its own integrator and persist a single source association for every unified record.
+**Goal** — Give each channel its own integrator and persist traceable source associations for unified records.
 
 **Design** — [Channel integrators and mappings](../specs/2026-12-11-channel-integrators-design.md). The user approved the design and authorized clearing historical health data instead of migrating it. Keep account and authorization state.
 

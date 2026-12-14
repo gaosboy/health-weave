@@ -1,11 +1,16 @@
 """Oura integration rules for measurements."""
-from ....language.health.entities import WellbeingAssessment
+from ....language.health.entities import HeartRate, WellbeingAssessment
+from .builder import _instant
 
 
 def heartrate(record):
     data = record.data
-    observation = record.observation
-    observation('bpm', 'heart_rate', 'bpm', aggregation='point', context=data.get('source'))
+    if not isinstance(data.get('source'), str) or not data['source'].strip():
+        raise ValueError('Invalid Oura heart rate source')
+    record.add('point', 'heart_rate', HeartRate('point', data.get('bpm')),
+               begin=_instant(data.get('timestamp')), finish=None,
+               paths=['timestamp', 'bpm', 'source'], value_path='bpm', original_unit='bpm',
+               evidence={'context': {'path': '/source', 'value': data.get('source')}})
 
 
 def daily_spo2(record):

@@ -186,7 +186,7 @@ class PipelineTests(unittest.TestCase):
         before = self.ops.health.query(account_id=self.mom.account_id)
         original = DemoLink.normalize
         def incompatible(link, connection, batch):
-            return tuple(replace(c, observation=replace(c.observation, value=c.observation.value + 100), mapper_version='2') for c in original(link, connection, batch))
+            return tuple(replace(c, observation=replace(c.observation, value=c.observation.value + 100), mapper_version='3') for c in original(link, connection, batch))
         with patch.object(DemoLink, 'normalize', incompatible), self.assertRaises(HealthError) as error:
             self.ops.integration.rebuild(account_id=self.mom.account_id)
         self.assertEqual(error.exception.code, 'REPLAY_INCOMPLETE')

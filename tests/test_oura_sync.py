@@ -233,7 +233,7 @@ class ChannelSyncTests(unittest.TestCase):
         self.assertEqual(self.sync()['status'], 'succeeded')
         integrator = self.runtime.engine.integrators['oura']
         original = integrator.integrate
-        integrator.version = '2'
+        integrator.version = '3'
         observed = []
 
         def integrate(revision, context):
@@ -424,7 +424,7 @@ class RecordAssociationTests(unittest.TestCase):
         old, = self.ops.health.query(entity='daily_activity', **scope).records
         original = self.runtime.engine.integrators['oura'].integrate
         integrator = self.runtime.engine.integrators['oura']
-        integrator.version = '2'
+        integrator.version = '3'
 
         def updated(revision, context):
             result = original(revision, context)
@@ -461,7 +461,7 @@ class RecordAssociationTests(unittest.TestCase):
             self.assertEqual((again['status'], again['applied']), ('succeeded', 0))
         new, = self.ops.health.query(entity='daily_activity', **scope).records
         self.assertEqual((new.entity_id, new.payload.steps), (old.entity_id, 88))
-        self.assertEqual(new.provenance['integrator_version'], '2')
+        self.assertEqual(new.provenance['integrator_version'], '3')
 
 
 class IntegratorRegistrationTests(unittest.TestCase):
@@ -504,7 +504,7 @@ class IntegratorRegistrationTests(unittest.TestCase):
         from core.engine.channel_integration import integrate
         from core.engine.channel_sync import ChannelSyncService
         from core.language.channel import ChannelRevision
-        from core.language.health.entities import Observation, OriginIdentity, Projection
+        from core.language.health.entities import HeartRate, OriginIdentity, Projection
         from core.language.integration import IntegrationResult
 
         class PeerLink(ChannelLink):
@@ -519,7 +519,7 @@ class IntegratorRegistrationTests(unittest.TestCase):
         class OuraRule(OuraIntegrator):
             def integrate(self, revision, context):
                 return IntegrationResult('heart-rate', '1', (
-                    Projection('bpm', 'observation', Observation('heart_rate', 60, 'bpm'),
+                    Projection('point', 'heart_rate', HeartRate('point', 60), start='2026-01-01T00:00:00Z',
                                origin_identity=origin),))
 
         class PeerRule(OuraRule):
@@ -548,10 +548,10 @@ class IntegratorRegistrationTests(unittest.TestCase):
             revision = ChannelRevision(owner.account_id, first_conn.connection_id, 'heartrate', 'same-upstream',
                                        1, 1, {}, 'archive', 'hash', 1)
             integrate(runtime.engine, first_conn, revision, lambda: service.guard(first_conn))
-            first_id = ops.health.query().records[0].entity_id
+            first_id = ops.health.query(entity='heart_rate').records[0].entity_id
             integrate(runtime.engine, second_conn, replace(revision, connection_id=second_conn.connection_id),
                       lambda: service.guard(second_conn))
-            rows = ops.health.query().records
+            rows = ops.health.query(entity='heart_rate').records
             self.assertEqual(len(rows), 2)
             associations = [ops.integration.related(entity_id=row.entity_id)['channel_record'] for row in rows]
             self.assertEqual({item['source'] for item in associations}, {'oura', 'peer'})

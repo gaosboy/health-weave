@@ -46,7 +46,7 @@ Owner 和调用者是 `Account` 在操作中的角色，不另设实体：数据
 | 来源对象 | Source record / `SourceRecordKey` | 平台在特定连接和资源下的对象，以来源对象键定位，与统一健康实体区分。 |
 | 原始归档 | Raw archive | Link 受保护地保存的原始响应、修订及删除证据，供追溯和重放。 |
 | 统一投影 | `Projection` | 渠道规则从一条已提交修订生成的类型化实体及稳定语义子键。Engine 按关联覆盖存量记录。 |
-| 渠道记录关联 | `channel_record_id` 与 `entity_id` | 每条统一记录回溯到一条逻辑来源记录，框架按来源与子键维护稳定 ID。 |
+| 渠道记录关联 | `channel_record_id` 与 `entity_id` | 可双向查询记录关联，框架按来源与子键维护稳定 ID。 |
 | 统一活数据，简称活数据 | Live data | Engine 校验并提交的整合健康事实，是应用健康查询的依据。 |
 | 整合策略 | Integration policy / `IntegrationPolicy` | Language 定义的类型化参数，为独立合成流程配置来源优先级，不采用自定义规则语言。 |
 | 字段血缘 | Field lineage / `FieldLineage` | 字段结果与来源证据、转换和整合决策之间的可追溯关系。 |

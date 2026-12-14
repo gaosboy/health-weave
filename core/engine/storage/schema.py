@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS policies (
 );
 '''
 
-# Each unified row is also the indexed association to its one source record.
+# Index unified outputs by channel record and stable child key.
 SCHEMA += '''
 CREATE TABLE IF NOT EXISTS channel_records (
  account_id TEXT NOT NULL, connection_id TEXT NOT NULL, channel_record_id TEXT NOT NULL,
