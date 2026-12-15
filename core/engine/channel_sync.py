@@ -386,15 +386,20 @@ class ChannelSyncService:
         return {'account_id': owner, 'actor_account_id': context.actor_account_id, 'status': status, 'applied': applied, 'errors': errors}
 
     def purge_rows(self, db, conn):
+        from .profile import refresh
+        names = {r[0] for r in db.execute("""SELECT DISTINCT name FROM profile_candidates
+            JOIN channel_records USING(account_id,channel_record_id)
+            WHERE account_id=? AND connection_id=?""", (conn.account_id, conn.connection_id))}
         before = db.total_changes
         for table in ('channel_records', 'channel_integration_receipts'):
             db.execute(f'DELETE FROM {table} WHERE account_id=? AND connection_id=?',
                        (conn.account_id, conn.connection_id))
         if db.total_changes > before:
+            refresh(db, conn.account_id, names)
             db.execute('UPDATE accounts SET data_revision=data_revision+1 WHERE account_id=?', (conn.account_id,))
 
     def query(self, context, account_id, entity, start=None, end=None, limit=1000, cursor=None, *, devices=False):
-        from ..language.health.entities import ENTITY_TYPES, decode_payload
+        from ..language.health.entities import ENTITY_TYPES, MODEL_VERSION, decode_payload
         allowed = {key for key in ENTITY_TYPES if key.startswith('device_') == devices}
         legacy = not devices and entity == 'legacy_observation'
         if legacy and (start is not None or end is not None):
@@ -460,7 +465,7 @@ class ChannelSyncService:
                 if state == 'complete' and row['reporting_date'] and row['reporting_date'] >= datetime.now(utc_timezone.utc).date().isoformat():
                     state = 'provisional'
                 return HealthRecord(row['entity_id'], owner, row['revision'], decode_payload(row['entity_type'], json.loads(row['payload_json'])),
-                                    {**json.loads(row['lineage_json']), 'field_states': states}, row['entity_type'], '2', row['start'], row['end'], row['reporting_date'], states, state)
+                                    {**json.loads(row['lineage_json']), 'field_states': states}, row['entity_type'], MODEL_VERSION, row['start'], row['end'], row['reporting_date'], states, state)
             records = tuple(record(row) for row in rows)
             next_cursor = encode({'owner': owner, 'entity': entity, 'revision': revision[0], 'start': start, 'end': end, 'after': rows[-1]['entity_id'], 'devices': devices}) if more else None
             channels, pending = [], 0

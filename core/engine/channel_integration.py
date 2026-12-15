@@ -1,10 +1,11 @@
 """Channel integration, association lookup and atomic replacement."""
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import json
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid5
 
 from .service import encode
-from ..language.health.entities import decode_payload
+from . import profile, sleep
+from ..language.health.entities import BloodPressure, EntityRelation, HeartRate, MODEL_VERSION, decode_payload
 from ..language.integration import IntegrationResult
 from ..language.models import HealthError, safe_id
 
@@ -69,7 +70,12 @@ def related(db, owner, *, channel_record_id=None, entity_id=None, limit=100,
             item['field_states'] = json.loads(item.pop('field_states_json'))
         records.append(item)
         used_bytes += size
-    return {'channel_record': dict(row), 'records': records, 'next_cursor': next_cursor}
+    result = {'channel_record': dict(row), 'records': records, 'next_cursor': next_cursor}
+    pairs = db.execute('''SELECT * FROM pressure_members WHERE account_id=? AND
+        (channel_record_id=? OR member_record_id=?)''', (owner, channel_record_id, channel_record_id)).fetchall()
+    if pairs:
+        result['pressure_members'] = [dict(pair) for pair in pairs]
+    return result
 
 
 @dataclass
@@ -103,19 +109,27 @@ def _replace_outputs(db, conn, revision, result, version):
         'SELECT entity_id,child_key,entity_type,active FROM unified_records WHERE account_id=? AND channel_record_id=?',
         (owner, record_id))}
     evidence = {
-        'source': conn.source, 'connection_id': conn.connection_id,
+        'model_version': MODEL_VERSION, 'source': conn.source, 'connection_id': conn.connection_id,
         'account_id': owner,
         'resource': revision.resource, 'channel_record_id': record_id,
         'channel_revision_id': revision.revision_id, 'archive_id': revision.archive_id,
         'payload_hash': revision.payload_hash, 'integrator_version': version,
         'rule': result.rule, 'rule_version': result.rule_version,
     }
-    seen = set()
-    for output in result.outputs:
+    ids = {}
+    details = {p.payload.sample_group for p in result.outputs if isinstance(p.payload, HeartRate)
+               and p.payload.sample_group and p.payload.kind != 'window_summary'}
+    outputs = [p for p in result.outputs if not (isinstance(p.payload, HeartRate)
+               and p.payload.kind == 'window_summary' and p.payload.sample_group in details)]
+    pressures = [p for p in outputs if isinstance(p.payload, BloodPressure)]
+    if len(pressures) > 1 or (pressures and pressures[0].payload.systolic.correlation_id != revision.upstream_id):
+        raise HealthError('INVALID_INTEGRATION', 'Pressure pair requires its own correlation revision')
+    if pressures or any(r['entity_type'] == 'blood_pressure' for r in current.values()):
+        db.execute('DELETE FROM pressure_members WHERE account_id=? AND channel_record_id=?', (owner, record_id))
+    for output in outputs:
         key = output.key
-        if not isinstance(key, str) or len(key) > 512 or key in seen:
+        if not isinstance(key, str) or len(key) > 512 or key in ids:
             raise HealthError('INVALID_INTEGRATION', 'Expected a distinct stable child key for each output')
-        seen.add(key)
         previous = current.get(key)
         if previous and previous['entity_type'] != output.entity_type:
             raise HealthError('INVALID_INTEGRATION', 'A child key cannot change entity type')
@@ -132,22 +146,54 @@ def _replace_outputs(db, conn, revision, result, version):
         lineage = {**output.lineage, **evidence, 'source': {**source_details, **evidence},
                    'evidence': evidence,
                    'source_event_start': output.start, 'source_event_end': output.end}
+        if output.entity_type == 'sleep':
+            # Derived coverage may temporarily supply a value absent from the source.
+            lineage['source_field_states'] = output.field_states
+        if output.native_source:
+            lineage['native_source'] = output.native_source
+        if isinstance(output.payload, BloodPressure):
+            lineage['members'] = {name: asdict(getattr(output.payload, name)) for name in ('systolic', 'diastolic')}
         if output.origin_identity:
             lineage['origin_identity'] = asdict(output.origin_identity)
         values = (_utc(output.start), _utc(output.end), output.reporting_date, encode(output.payload),
                   encode(output.field_states), encode(lineage))
+        ids[key] = previous['entity_id'] if previous else str(uuid5(
+            NAMESPACE_URL, 'health-weave/entity/' + encode([owner, record_id, key])))
         if previous:
             db.execute('''UPDATE unified_records SET active=1, revision=revision+1, start=?, end=?,
                 reporting_date=?,payload_json=?,field_states_json=?,lineage_json=? WHERE entity_id=?''',
                 (*values, previous['entity_id']))
         else:
             db.execute('INSERT INTO unified_records VALUES(?,?,?,?,?,1,1,?,?,?,?,?,?)',
-                       (str(uuid4()), owner, record_id, key, output.entity_type, *values))
+                       (ids[key], owner, record_id, key, output.entity_type, *values))
     db.executemany('UPDATE unified_records SET active=0,revision=revision+1 WHERE entity_id=?',
-                   ((row['entity_id'],) for key, row in current.items() if key not in seen and row['active']))
+                   ((row['entity_id'],) for key, row in current.items() if key not in ids and row['active']))
+    for output in outputs:
+        payload = output.payload
+        relations = (payload,) if isinstance(payload, EntityRelation) else getattr(payload, 'relations', ())
+        for relation in relations:
+            for ref in (relation.target, relation.subject):
+                if ref and ref.entity_id and not db.execute('''SELECT 1 FROM unified_records JOIN channel_records
+                    USING(account_id,channel_record_id) WHERE account_id=? AND connection_id=?
+                    AND entity_id=? AND active=1''', (owner, conn.connection_id, ref.entity_id)).fetchone():
+                    raise HealthError('CANDIDATE_SCOPE', 'Entity reference is outside this connection')
+    for output in pressures:
+        for role in ('systolic', 'diastolic'):
+            member = getattr(output.payload, role)
+            member_record = replace(revision, resource=member.resource or revision.resource,
+                                    upstream_id=member.member_id).channel_record_id
+            if member_record == record_id:
+                raise HealthError('INVALID_INTEGRATION', 'Pressure correlation cannot be its own member')
+            db.execute('INSERT INTO pressure_members VALUES(?,?,?,?,?,?)',
+                       (owner, record_id, role, member_record, ids[output.key], member.conversion))
+    profile.replace_fields(db, evidence, result, ids)
+    sleep.maintain(db, conn, current, outputs, ids)
 
 
 def _existing(db, conn, revision, version):
+    if not db.execute("""SELECT 1 FROM connections WHERE account_id=? AND connection_id=?
+            AND source=? AND status='active'""", (conn.account_id, conn.connection_id, conn.source)).fetchone():
+        raise HealthError('CANDIDATE_SCOPE', 'Invalid channel connection')
     receipt = (conn.account_id, conn.connection_id, revision.revision_id, version)
     if db.execute('SELECT 1 FROM channel_integration_receipts WHERE account_id=? AND connection_id=? '
                   'AND revision_id=? AND integrator_version=?', receipt).fetchone():

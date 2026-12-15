@@ -235,6 +235,10 @@ class SyncService:
     def rebuild(self, context, account_id='self', policy=None):
         with writer_lock(self.engine.paths), self.engine.repository.connect() as db:
             owner = self.engine.owner(db, context, account_id)
+            from . import profile, sleep
+            db.execute('BEGIN IMMEDIATE')
+            profile.refresh(db, owner, profile.PROFILE_UNITS)
+            sleep.rebuild(db, owner)
             policy = policy or self._policy(db, owner)
             self._merge(db, owner, self._candidates(db, owner), policy)
             db.execute('INSERT OR REPLACE INTO policies VALUES(?,?)', (owner, encode(policy)))

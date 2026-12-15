@@ -112,7 +112,7 @@ def parser():
     dashboard = commands.add_parser('dashboard', help='Export a private offline Chinese dashboard')
     dashboard.add_argument('--account', default='self', help='Target Owner Account ID or self')
     dashboard.add_argument('--timezone', help='IANA timezone (default: system local time)')
-    for name in ['connect', 'sync', 'query', 'analyze', 'recover', 'explain', 'purge']:
+    for name in ['connect', 'sync', 'query', 'profile', 'analyze', 'recover', 'explain', 'purge']:
         command = commands.add_parser(name)
         if name == 'sync':
             command.add_argument('--account', nargs='?', default=None, help='Target Owner Account ID or self; Oura uses the default Account when omitted or empty')
@@ -197,7 +197,7 @@ def main(argv=None):
                 operation = 'sources.list'
             else:
                 params['account_id'] = args.account
-                operation = {'connect': 'connections.connect', 'sync': 'sync.run', 'query': 'health.query',
+                operation = {'connect': 'connections.connect', 'sync': 'sync.run', 'query': 'health.query', 'profile': 'health.profile',
                              'analyze': 'analysis.run', 'recover': 'sync.recover', 'explain': 'health.explain', 'purge': 'data.purge_connection'}[name]
                 if name == 'connect':
                     params['source'] = args.source

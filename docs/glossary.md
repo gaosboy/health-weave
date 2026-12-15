@@ -26,7 +26,7 @@
 | --- | --- | --- |
 | 用户账户，简称账户 | `Account` / `account_id` | 系统唯一的用户身份模型，通常对应一个家庭成员，同时关联数据源、拥有健康数据并独立发起调用。 |
 | 默认账户 | Default Account | 持久化选定的主用户 Account，受支持的 CLI 操作省略调用者时使用；不另建身份类型，不通过平台登录推断。 |
-| 健康资料 | `HealthProfile` | 账户关联的健康资料快照，不构成另一种用户身份。 |
+| 健康资料 | `HealthProfile` | 按账户保存的健康档案，每项属性有独立生效时间和证据。 |
 | 数据源，同义词为渠道 | Source / `source` | 注册到系统的外部数据供给渠道。 |
 | 平台账号 | Platform account | 外部平台的账号，由对应 Link 私有建模，与系统 `Account` 区分。 |
 | 连接 | Connection / `connection_id` | 一个平台账号与一个系统账户的固定绑定；同一账户可有多个连接。 |
@@ -38,6 +38,13 @@ Owner 和调用者是 `Account` 在操作中的角色，不另设实体：数据
 | 中文名称 | 英文名称 / 代码标识 | 约定 |
 | --- | --- | --- |
 | 统一健康模型 | Unified health model | Language 定义的公共健康模型，由各渠道整合器转换已提交渠道记录而来；包含多个实体，与各平台原生结构区分。 |
+| 档案字段证据 | `ProfileField` | 已提交修订提供的类型化候选。 |
+| 体测历史 | `BodyHeight`、`BodyWeight` | 有独立身份的身高、体重测量。 |
+| 睡眠事件 | `Sleep` | 由来源事件或在床窗口定界的一次睡眠。 |
+| 睡眠阶段与评估 | `SleepStageInterval`、`SleepAssessment` | 可独立查询和撤回的时间线记录与评估结果。 |
+| 体征 | `HeartRateVariability`、`OxygenSaturation`、`RespiratoryRate`、`BodyTemperature`、`BloodPressure` | 有明确方法、单位或配对依据的测量。 |
+| 区间活动量 | `StepCount`、`EnergyExpenditure`、`ActivityDistance` | 各自带来源与窗口的累计量。 |
+| 活动环 | `ActivityRingSummary` | 来源报告日内各环实际值与目标。 |
 | 渠道数据模型 | Channel data model | 每个 Link 定义和持久化的平台结构模型；先完整保存渠道数据，再转换为统一记录。 |
 | 渠道记录修订 | `ChannelRevision` | Language 中已实现的不可变已提交版本契约，含 Owner、连接、资源、原生对象键、修订 ID/序号、完整 payload 和归档/哈希引用；支撑离线映射及恢复。 |
 | 映射待办 | Mapping outbox | 渠道事务持久保存的待映射修订；核心整合回执提交后确认，崩溃后可重试，不用内存队列保存历史积压。 |

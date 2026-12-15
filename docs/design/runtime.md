@@ -14,12 +14,15 @@ health-weave --runtime-dir "$PWD/.runtime/demo" demo
 
 ## 公共操作
 
+模型 v3 支持[独立档案、睡眠和体测](health-model.md#账户档案与证据)。使用 `health-weave --actor <caller> profile --account <owner>` 读取档案，或以 `query --entity sleep`、`query --entity body_weight` 等分别读取历史。省略 Owner 时使用调用者。此版本只提供统一模型入口，尚未接入 Apple Health 接收服务。旧渠道的 health_profile 和 sleep_episode 仍由原映射提供。
+
 `health.query` 可按 `heart_rate`（采样与窗口统计）和 `heart_rate_estimate`（静息与步行估计）分别读取已写入的 bpm 记录，`all` 包含两类记录，均沿用目标账户范围。详见[心率模型](health-model.md#心率采样统计与行为估计)。Oura 整合器 v2 将直接心率及睡眠、正念数组映射为点，将睡眠平均值与最低值写入同一窗口统计。主睡眠最低值另生成静息估计。Observation 与 SignalSeries 不再承载 bpm，旧记录无转换层。合成演示分析三条步数观测。
 
 | 操作 | 行为 |
 | --- | --- |
 | `sync.run` | 选择账户、连接或来源以及资源与窗口。支持指定范围、从显式历史起点同步至指定或最新边界，以及按资源采集进度回看后增量同步。 |
 | `sync.recover` | 从已归档证据补登记渠道页，核验已完成的分页链并处理待办。已有核心回执时可补做渠道确认。 |
+| `health.profile` | 读取目标账户当前档案与各字段的状态、有效时刻、证据和数据修订。 |
 | `health.query`、`devices.query`、`health.explain` | 查询类型化统一记录、设备和来源证据。统一查询分页最多 1,000 条，每页有 4 MiB 数据预算。数据修订变化后拒绝旧游标。 |
 | `integration.related` | 按渠道记录 ID 或统一记录 ID 查询关联。返回来源引用、修订及规则版本和统一子记录标识，支持分页及纳入已撤回记录。 |
 | `integration.reintegrate` | 按账户、连接和资源离线读取已提交的当前版本。新版本规则覆盖存量记录，同修订同整合器版本按回执跳过。 |

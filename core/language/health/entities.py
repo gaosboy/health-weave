@@ -16,7 +16,7 @@ from typing import Union, get_args, get_origin, get_type_hints
 
 FIELD_STATES = frozenset(('present', 'not_reported', 'explicit_null', 'not_authorized',
                           'not_supported', 'pending', 'unscorable', 'invalid',
-                          'not_applicable', 'conflict'))
+                          'not_applicable', 'conflict', 'unknown', 'unreadable'))
 MAX_SIGNAL_SAMPLES = 256
 
 
@@ -142,6 +142,8 @@ class HeartRate(ValidatedPayload):
     median_bpm: float | None = None
     representative_bpm: float | None = None
     window_open: bool = False
+    relations: tuple[EntityRelation, ...] = ()
+    sample_group: str | None = None
 
     def __post_init__(self):
         super().__post_init__()
@@ -149,6 +151,8 @@ class HeartRate(ValidatedPayload):
         stats = (low, high, self.mean_bpm, self.median_bpm, self.representative_bpm)
         _nonnegative(self.bpm, *stats)
         has_stats = any(value is not None for value in stats)
+        if self.sample_group is not None and not self.sample_group.strip():
+            raise ValueError('Invalid sample group')
         if self.kind in ('point', 'interval_value'):
             if self.bpm is None or has_stats or self.window_open:
                 raise ValueError('Heart rate samples require only a bpm value')
@@ -215,14 +219,267 @@ class HealthProfile(ValidatedPayload):
     weight_kg: float | None = None
     birth_date: str | None = None
     effective_date: str | None = None
+    body_mass_index: float | None = None
+    body_fat_ratio: float | None = None
+    lean_body_mass_kg: float | None = None
+    waist_circumference_m: float | None = None
+    blood_type: str | None = None
 
     def __post_init__(self):
         super().__post_init__()
-        _nonnegative(self.reported_age, self.height_m, self.weight_kg)
+        _nonnegative(self.reported_age)
+        for value in (self.height_m, self.weight_kg, self.body_mass_index,
+                      self.lean_body_mass_kg, self.waist_circumference_m):
+            if value is not None:
+                _positive(value)
+        if self.body_fat_ratio is not None and not 0 <= self.body_fat_ratio <= 1:
+            raise ValueError('Invalid body fat ratio')
+        if self.biological_sex not in (None, 'male', 'female', 'other'):
+            raise ValueError('Invalid biological sex')
+        if self.blood_type not in (None, 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'):
+            raise ValueError('Invalid blood type')
         from datetime import date
         for value in (self.birth_date, self.effective_date):
             if value is not None:
-                date.fromisoformat(value)
+                if date.fromisoformat(value).isoformat() != value:
+                    raise ValueError('Expected a calendar date')
+
+
+MODEL_VERSION = '3'
+PROFILE_UNITS = {
+    'height_m': 'm', 'weight_kg': 'kg', 'body_mass_index': 'count',
+    'body_fat_ratio': 'ratio', 'lean_body_mass_kg': 'kg', 'waist_circumference_m': 'm',
+    'reported_age': 'years', 'birth_date': None, 'biological_sex': None, 'blood_type': None,
+}
+
+
+@dataclass(frozen=True)
+class ProfileField(ValidatedPayload):
+    name: str
+    value: str | float | None
+    observed_at: str
+    unit: str | None = None
+    state: str = 'present'
+    source_value: str | None = None
+
+    def __post_init__(self):
+        super().__post_init__()
+        _projection_time(self.observed_at)
+        if self.name not in PROFILE_UNITS or self.unit != PROFILE_UNITS[self.name]:
+            raise ValueError('Invalid profile field or unit')
+        if self.state not in ('present', 'explicit_null', 'unknown', 'not_authorized', 'unreadable'):
+            raise ValueError('Invalid profile evidence state')
+        if (self.value is not None) != (self.state == 'present'):
+            raise ValueError('Inconsistent profile evidence')
+        if self.unit and self.state != 'present':
+            raise ValueError('Measurements require a reported value')
+        HealthProfile(**{self.name: self.value})
+
+
+def _positive(value):
+    if value <= 0:
+        raise ValueError('Expected a positive quantity')
+
+
+@dataclass(frozen=True)
+class BodyHeight(ValidatedPayload):
+    height_m: float
+
+    def __post_init__(self):
+        super().__post_init__()
+        _positive(self.height_m)
+
+
+@dataclass(frozen=True)
+class BodyWeight(ValidatedPayload):
+    weight_kg: float
+
+    def __post_init__(self):
+        super().__post_init__()
+        _positive(self.weight_kg)
+
+
+@dataclass(frozen=True)
+class HeartRateVariability(ValidatedPayload):
+    value_ms: float
+    method: str
+
+    def __post_init__(self):
+        super().__post_init__()
+        _nonnegative(self.value_ms)
+        if self.method not in ('sdnn', 'rmssd'):
+            raise ValueError('Unknown variability method')
+
+
+class Vital(ValidatedPayload):
+    def __post_init__(self):
+        super().__post_init__()
+        if self.aggregation not in ('point', 'mean', 'minimum', 'maximum'):
+            raise ValueError('Invalid vital aggregation')
+
+
+@dataclass(frozen=True)
+class OxygenSaturation(Vital):
+    ratio: float
+    aggregation: str = 'point'
+
+    def __post_init__(self):
+        super().__post_init__()
+        if not 0 <= self.ratio <= 1:
+            raise ValueError('Invalid oxygen saturation')
+
+
+@dataclass(frozen=True)
+class RespiratoryRate(Vital):
+    breaths_per_minute: float
+    aggregation: str = 'point'
+
+    def __post_init__(self):
+        super().__post_init__()
+        _nonnegative(self.breaths_per_minute)
+
+
+@dataclass(frozen=True)
+class BodyTemperature(Vital):
+    celsius: float
+    site: str | None = None
+    aggregation: str = 'point'
+
+    def __post_init__(self):
+        super().__post_init__()
+        if self.celsius < -273.15:
+            raise ValueError('Temperature below absolute zero')
+
+
+@dataclass(frozen=True)
+class PressureMember(ValidatedPayload):
+    correlation_id: str
+    member_id: str
+    conversion: str
+    resource: str | None = None
+
+    def __post_init__(self):
+        super().__post_init__()
+        if self.resource is not None and not self.resource.strip():
+            raise ValueError('Invalid member resource')
+        if not all(x.strip() for x in (self.correlation_id, self.member_id, self.conversion)):
+            raise ValueError('Missing pressure member evidence')
+
+
+@dataclass(frozen=True)
+class BloodPressure(ValidatedPayload):
+    systolic_mmhg: float
+    diastolic_mmhg: float
+    systolic: PressureMember
+    diastolic: PressureMember
+
+    def __post_init__(self):
+        super().__post_init__()
+        _positive(self.systolic_mmhg)
+        _positive(self.diastolic_mmhg)
+        if (self.systolic.correlation_id != self.diastolic.correlation_id
+                or self.systolic.member_id == self.diastolic.member_id):
+            raise ValueError('Expected distinct members of one correlation')
+
+
+@dataclass(frozen=True)
+class StepCount(ValidatedPayload):
+    count: float
+
+    def __post_init__(self):
+        super().__post_init__()
+        _nonnegative(self.count)
+
+
+@dataclass(frozen=True)
+class EnergyExpenditure(ValidatedPayload):
+    kind: str
+    kcal: float
+
+    def __post_init__(self):
+        super().__post_init__()
+        _nonnegative(self.kcal)
+        if self.kind not in ('active', 'basal'):
+            raise ValueError('Invalid expenditure kind')
+
+
+@dataclass(frozen=True)
+class ActivityDistance(ValidatedPayload):
+    meters: float
+    kind: str = 'walking_or_running'
+
+    def __post_init__(self):
+        super().__post_init__()
+        _nonnegative(self.meters)
+        if self.kind != 'walking_or_running':
+            raise ValueError('Invalid activity distance kind')
+
+
+@dataclass(frozen=True)
+class ActivityRingSummary(ValidatedPayload):
+    move_mode: str
+    timezone: str
+    move_energy_kcal: float | None = None
+    move_energy_goal_kcal: float | None = None
+    move_duration_seconds: float | None = None
+    move_duration_goal_seconds: float | None = None
+    exercise_duration_seconds: float | None = None
+    exercise_duration_goal_seconds: float | None = None
+    stand_hours: int | None = None
+    stand_goal_hours: int | None = None
+
+    def __post_init__(self):
+        super().__post_init__()
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+        try:
+            ZoneInfo(self.timezone)
+        except ZoneInfoNotFoundError:
+            raise ValueError('Unknown ring timezone') from None
+        if self.move_mode not in ('energy', 'duration'):
+            raise ValueError('Invalid move mode')
+        for item in fields(self)[2:]:
+            value = getattr(self, item.name)
+            _nonnegative(value)
+            if value is not None and item.name.startswith('move_') and not item.name.startswith('move_' + self.move_mode):
+                raise ValueError('Move value does not match mode')
+
+
+@dataclass(frozen=True)
+class StageDurations(ValidatedPayload):
+    core: float | None = None
+    deep: float | None = None
+    rem: float | None = None
+    asleep_unspecified: float | None = None
+    light: float | None = None
+
+    def __post_init__(self):
+        super().__post_init__()
+        _nonnegative(*vars(self).values())
+
+
+@dataclass(frozen=True)
+class Sleep(ValidatedPayload):
+    window_basis: str
+    kind: str = 'unknown'
+    in_bed_seconds: float | None = None
+    total_sleep_seconds: float | None = None
+    observed_asleep_seconds: float | None = None
+    observed_awake_seconds: float | None = None
+    stage_durations: StageDurations = StageDurations()
+    stage_ids: tuple[str, ...] = ()
+    assessment_ids: tuple[str, ...] = ()
+    gap_seconds: float | None = None
+    conflict_seconds: float | None = None
+    coverage: str = 'unknown'
+
+    def __post_init__(self):
+        super().__post_init__()
+        if self.kind not in ('main', 'nap', 'unknown') or self.window_basis not in ('in_bed', 'reported'):
+            raise ValueError('Invalid sleep window semantics')
+        if self.coverage not in ('unknown', 'complete', 'partial', 'conflict'):
+            raise ValueError('Invalid sleep coverage')
+        _nonnegative(self.in_bed_seconds, self.total_sleep_seconds, self.observed_asleep_seconds,
+                     self.observed_awake_seconds, self.gap_seconds, self.conflict_seconds)
 
 
 @dataclass(frozen=True)
@@ -243,12 +500,13 @@ class SleepStageInterval(ValidatedPayload):
     stage: str
     source_stage: str
     method: str
-    offset_seconds: float
+    offset_seconds: float | None
     duration_seconds: float
 
     def __post_init__(self):
         super().__post_init__()
-        _nonnegative(self.offset_seconds, self.duration_seconds)
+        _nonnegative(self.offset_seconds)
+        _positive(self.duration_seconds)
         if self.stage not in ('in_bed', 'awake', 'asleep_unspecified', 'light', 'core', 'deep', 'rem', 'unknown', 'no_data'):
             raise ValueError('Unknown normalized sleep stage')
 
@@ -299,10 +557,11 @@ class WorkoutSession(ValidatedPayload):
     recording_method: str | None = None
     scores: tuple[Score, ...] = ()
     relations: tuple[EntityRelation, ...] = ()
+    active_duration_seconds: float | None = None
 
     def __post_init__(self):
         super().__post_init__()
-        _nonnegative(self.energy_kcal, self.distance_m)
+        _nonnegative(self.energy_kcal, self.distance_m, self.active_duration_seconds)
 
 
 @dataclass(frozen=True)
@@ -467,6 +726,11 @@ class DeviceObservation(ValidatedPayload):
 
 
 ENTITY_TYPES = {
+    'body_height': BodyHeight, 'body_weight': BodyWeight, 'heart_rate_variability': HeartRateVariability,
+    'oxygen_saturation': OxygenSaturation, 'respiratory_rate': RespiratoryRate,
+    'body_temperature': BodyTemperature, 'blood_pressure': BloodPressure, 'step_count': StepCount,
+    'energy_expenditure': EnergyExpenditure, 'activity_distance': ActivityDistance,
+    'activity_ring_summary': ActivityRingSummary, 'sleep': Sleep,
     'heart_rate': HeartRate, 'heart_rate_estimate': HeartRateEstimate,
     'observation': Observation, 'health_profile': HealthProfile,
     'category_event': CategoryEvent, 'category_interval': CategoryInterval,
@@ -520,6 +784,8 @@ def decode_payload(entity_type: str, payload: dict) -> ValidatedPayload:
 def _projection_time(value: str | None) -> datetime | None:
     if value is None:
         return None
+    if not isinstance(value, str):
+        raise ValueError('Expected an ISO timestamp')
     parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
     if parsed.tzinfo is None:
         raise ValueError('Projection timestamps require an offset')
@@ -537,6 +803,8 @@ class Projection:
     field_states: dict[str, str] = field(default_factory=dict)
     lineage: dict = field(default_factory=dict)
     origin_identity: OriginIdentity | None = None
+    native_source: str | None = None
+    sleep_id: str | None = None
 
     def __post_init__(self):
         if not self.key or self.entity_type not in ENTITY_TYPES or type(self.payload) is not ENTITY_TYPES[self.entity_type]:
@@ -546,11 +814,53 @@ class Projection:
         if any(state not in FIELD_STATES for state in self.field_states.values()):
             raise ValueError('Invalid projection field state')
         if self.reporting_date is not None:
-            date.fromisoformat(self.reporting_date)
+            if not isinstance(self.reporting_date, str) or date.fromisoformat(self.reporting_date).isoformat() != self.reporting_date:
+                raise ValueError('Expected a reporting date')
         start, end = _projection_time(self.start), _projection_time(self.end)
         if start is not None and end is not None and end < start:
             raise ValueError('Projection end precedes start')
 
+        payload = self.payload
+        for key in (self.native_source, self.sleep_id):
+            if key is not None and (not isinstance(key, str) or not key.strip()):
+                raise ValueError('Invalid source or sleep reference')
+        if self.sleep_id and not isinstance(payload, (SleepStageInterval, SleepAssessment)):
+            raise ValueError('Unexpected sleep reference')
+        if isinstance(payload, (BodyHeight, BodyWeight, HeartRateVariability, BloodPressure, Vital)) and not start:
+            raise ValueError('Measurement requires a timestamp')
+        if isinstance(payload, (BodyHeight, BodyWeight, HeartRateVariability, BloodPressure, Vital,
+                                StepCount, EnergyExpenditure, ActivityDistance, ActivityRingSummary)):
+            for item in fields(payload):
+                state = self.field_states.get(item.name)
+                if state and (state == 'present') != (getattr(payload, item.name) is not None):
+                    raise ValueError('Inconsistent measurement field state')
+        if isinstance(payload, Vital) and ((payload.aggregation == 'point') != (end is None)):
+            raise ValueError('Vital time shape does not match aggregation')
+        relative_stage = (isinstance(payload, SleepStageInterval) and payload.offset_seconds is not None
+                          and not (self.native_source or self.sleep_id or start or end))
+        interval = isinstance(payload, (Sleep, StepCount, EnergyExpenditure, ActivityDistance, ActivityRingSummary))
+        if isinstance(payload, SleepStageInterval):
+            interval = not relative_stage
+        if isinstance(payload, (WorkoutSession, MindfulnessSession)):
+            interval = end is not None or getattr(payload, 'active_duration_seconds', None) is not None
+        if interval or (isinstance(payload, Vital) and end):
+            if not start or not end or end <= start:
+                raise ValueError('Expected a positive interval')
+            seconds = (end - start).total_seconds()
+            if isinstance(payload, SleepStageInterval) and payload.duration_seconds != seconds:
+                raise ValueError('Stage duration differs from interval')
+            if isinstance(payload, WorkoutSession) and (payload.active_duration_seconds or 0) > seconds:
+                raise ValueError('Active duration exceeds workout window')
+            if isinstance(payload, Sleep):
+                if payload.stage_ids or payload.assessment_ids or payload != Sleep(
+                        payload.window_basis, payload.kind, payload.in_bed_seconds, payload.total_sleep_seconds):
+                    raise ValueError('Sleep derivatives are assigned by Engine')
+                if max(payload.total_sleep_seconds or 0, payload.in_bed_seconds or 0) > seconds:
+                    raise ValueError('Sleep duration exceeds window')
+                if payload.window_basis == 'in_bed' and payload.in_bed_seconds not in (None, seconds):
+                    raise ValueError('In-bed duration differs from window')
+            if isinstance(payload, ActivityRingSummary) and not self.reporting_date:
+                raise ValueError('Ring summary requires a reporting date')
         if isinstance(self.payload, (HeartRate, HeartRateEstimate)):
             if end is not None and (start is None or end <= start):
                 raise ValueError('Heart rate intervals require positive duration')

@@ -4,9 +4,7 @@
 
 本文用词统一遵照[项目名词表](../glossary.md)；实体及字段的可执行定义仍由 Language 提供，流程与存储边界以[架构设计](architecture.md)为准。
 
-### Apple Health 模型升级提案
-
-待初审与实现。拟以 `Account` 为归属独立保存 `HealthProfile`，身高、体重、BMI、体脂、去脂体重、腰围及其他档案属性各自更新并保留来源。拟用独立 `Sleep` 实体表达单次睡眠，明确在床、已观测睡眠、清醒、未知区间及阶段和评估的关系。血压、HRV、血氧、呼吸率、体温、区间活动量和活动环也采用领域类型。字段级选值、睡眠事件装配、撤回、时间与单位约束和验收要求见[统一健康模型升级规格](../evaluation-driven/apple-health-import/unified-health-model/unit-spec.md)。
+统一记录使用模型版本 `3`。以下类型和查询可由合成渠道使用。Apple Health 原生解析、接收服务和 Oura 的新模型映射另行接入。
 
 ## 1. 渠道模型与统一模型
 
@@ -34,10 +32,18 @@ Language 通过运行时导入的 Python 模型、接口和验证函数定义健
 
 | 实体 | 粒度与用途 | 主要字段示例 |
 | --- | --- | --- |
-| `HealthProfile` | 用户账户关联的健康资料快照，不另建账户身份 | 有效区间、身高、已报告的年龄/生理性别；不从年龄反推生日 |
+| `HealthProfile` | 每户一份独立档案 | 逐字段生效、撤回和解释 |
+| `BodyHeight`、`BodyWeight` | `body_height`、`body_weight` 测量历史 | `height_m`、`weight_kg`，有限正数 |
+| `HeartRateVariability` | `heart_rate_variability` | `value_ms` 和 `method`（sdnn、rmssd） |
+| `OxygenSaturation`、`RespiratoryRate`、`BodyTemperature` | `oxygen_saturation`、`respiratory_rate`、`body_temperature` | `ratio`、`breaths_per_minute`、`celsius` 与可选 `site` |
+| `BloodPressure` | `blood_pressure` 每个相关对象一对 | `systolic_mmhg`、`diastolic_mmhg` 及两个成员 |
+| `StepCount`、`EnergyExpenditure`、`ActivityDistance` | `step_count`、`energy_expenditure`、`activity_distance` 区间累计 | `count` 可含小数、`kcal` 区分 active/basal、`meters` 为 walking_or_running |
+| `ActivityRingSummary` | `activity_ring_summary` 来源报告日 | `move_mode`、实际与目标、时区 |
+| `Sleep` | `sleep` 独立事件 | 窗口依据、已观测时长、覆盖、阶段和评估 ID |
+| `SleepStageInterval` | `sleep_stage_interval` 独立阶段 | 绝对起止时间、可空偏移、时长、原生分类与方法 |
 | `SleepEpisode` | 一段睡眠，包含主睡眠和小睡 | 开始/结束、在床时长、睡眠时长、各阶段时长、睡眠类型 |
-| `SleepAssessment` | 对睡眠的评估；关联 episode 或来源定义的日期 | 睡眠效率及来源定义的评估分数 |
-| `WorkoutSession` | 一次训练 | 起止时间、统一运动类型、距离、能量、平均/最大心率、心率区间 |
+| `SleepAssessment` | 独立的 sleep_assessment，关联事件、episode 或来源日期 | 睡眠效率及来源定义的评估分数 |
+| `WorkoutSession` | 一次训练 | 起止时间、活动类型、可空 active_duration_seconds、距离、能量及关联心率 |
 | `DailyActivity` | 来源语义明确的自然日活动汇总 | 步数、活动能量、总能量、中/高强度时长 |
 | `PhysiologicalCycle` | 不一定等于自然日的生理周期 | 起止时间、是否结束、关联睡眠、周期负荷 |
 | `RecoveryAssessment` | 自然日或生理周期的恢复评估 | 关联周期/睡眠、来源定义的恢复分数及评估状态 |
@@ -91,6 +97,24 @@ HealthRecord<T>
 原始日期和时间偏移保存在来源证据中。报告日期用于展示和筛选，统一记录身份由来源记录 ID 和稳定子键确定。渠道整合器及规则版本记录在血缘中，撤回状态由关联查询提供。
 
 同一统一字段在 API、报告、导出和缓存中保持一致含义。存储列和派生物化视图是投影，不再人工定义另一份业务字段字典。
+
+### 账户档案与证据
+
+`health.profile(account_id='self')` 在同一读取快照内返回 `account_id`、`data_revision`、`profile` 和 `fields`。字段为 `height_m`、`weight_kg`、`body_mass_index`（报告值，count）、`body_fat_ratio`（0–1）、`lean_body_mass_kg`、`waist_circumference_m`、`reported_age`（直接报告的年数）、`birth_date`（公历日期）、`biological_sex` 和 `blood_type`。保留旧快照的可空 `effective_date`，新字段各用自己的 `observed_at`。
+
+身高体重投影自动提供历史实体 ID 和候选。其余字段由 `IntegrationResult.profile` 的 `ProfileField` 提供。规则 `latest-field-v1` 按 Owner 和字段比较测量结束或快照的 UTC 时刻，点值用采样时刻。等值共同入选，异值返回空值与 conflict。每项包含 state、observed_at、evidence，生效依据见 basis。特征 explicit_null 可清空该项。unknown、unreadable 和 not_authorized 保存在 diagnostics，已有值继续生效。无报告为 not_reported。独立记录删除后按剩余候选回退。新修订替代同一记录的对应字段。
+
+### 睡眠事件与阶段
+
+`Sleep('in_bed')` 以在床样本为窗，`Sleep('reported')` 使用来源事件。kind 默认 unknown，明确报告可用 main 或 nap。时间统一为 UTC，原始偏移见 source_event_start/end。阶段与评估可通过 `Projection.sleep_id` 明确指向同户同连接事件。无明确关联的阶段仅在 `native_source` 可辨别、来源一致并完整落入唯一在床窗时关联。评估独立更新。失去窗口的阶段仍能查询，偏移为 null。
+
+`sleep-union-v1` 扫描区间端点，重复段只算一次。未细分睡眠与细分重叠时采用细分。互斥细分冲突仍计睡着并集，睡醒冲突段不计入任一已观测量。gap_seconds 和 conflict_seconds 分别记缺口和冲突。coverage 为 complete、partial 或 conflict。in_bed_seconds 单独记录。observed_asleep_seconds、observed_awake_seconds 及 stage_durations 的 core、light、deep、rem、asleep_unspecified 在完整覆盖时可为零。total_sleep_seconds 优先采用来源报告，否则仅完整覆盖时计算。原始字段状态保存在 `health.explain` 的 `source_field_states`。完整覆盖推导出的时长标为 present，失去覆盖后恢复来源状态，来源未给状态时使用 not_reported。stage_ids 和 assessment_ids 可逐条解释，反向关联与冲突区间见 `health.explain` 的 sleep。每次关联读取最多 4096 项，超限回滚并保留待办。
+
+### 样本与汇总
+
+体征 aggregation 用 point 或明确时间窗的 mean、minimum、maximum。体温只接收绝对体温。血压的 systolic 和 diastolic 各带 PressureMember，记录同一 correlation_id、不同 member_id、转换和可选成员资源。单独成员只保留在渠道，`integration.related` 通过 pressure_members 双向定位。心率同一修订内同一 sample_group 有明细时忽略窗口汇总，训练统计由 relations 引用训练。训练活动秒数仅取报告值。
+
+活动量保留不同设备的重叠样本，直接相加无法得到去重日总数。圆环的 reporting_date、起止时间、IANA timezone 分开保存。move_mode 为 energy 时使用 move_energy_kcal 和 move_energy_goal_kcal，为 duration 时使用 move_duration_seconds 和 move_duration_goal_seconds。exercise_duration_seconds 与 exercise_duration_goal_seconds 用秒。stand_hours 与 stand_goal_hours 为达标小时数。可空量通过 field_states 保留 unknown、explicit_null、not_reported 等状态，真实零为 present。
 
 ## 4. 统一字段、特有字段与个性化扩展
 
@@ -161,7 +185,7 @@ HealthRecord<T>
 
 框架提供按统一记录 ID 或渠道记录 ID 的双向关联查询，规则只可读取本次连接范围内的关联。每条统一输出保留来源修订、归档 ID、哈希、字段路径、单位转换及整合器和规则版本。`health.explain` 返回证据和字段状态；`integration.related` 返回关联及当前来源版本。
 
-规则升级通过 `integration.reintegrate` 从渠道库分批读取当前版本，重新生成完整输出。处理沿用覆盖规则，故同一子键的统一 ID 稳定。跨记录的统计和选取属于消费分析。
+规则升级通过 `integration.reintegrate` 从渠道库分批读取当前版本，重新生成完整输出。处理沿用覆盖规则，故同一子键的统一 ID 稳定。档案字段选择与睡眠事件装配由 Engine 在同一事务完成。其他消费统计由应用负责。
 
 ## 7. 逻辑存储与上层读取
 
