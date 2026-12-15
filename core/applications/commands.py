@@ -39,7 +39,8 @@ def handle_request(ops, paths, request):
         commands = {'accounts.create': ops.accounts.create, 'accounts.list': ops.accounts.list,
                     'connections.connect': ops.connections.connect, 'connections.list': ops.connections.list,
                     'sources.list': ops.sources, 'sync.run': ops.sync.run, 'sync.recover': ops.sync.recover,
-                    'health.query': ops.health.query, 'devices.query': ops.devices.query, 'health.explain': ops.health.explain,
+                    'health.profile': ops.health.profile, 'health.query': ops.health.query,
+                    'devices.query': ops.devices.query, 'health.explain': ops.health.explain,
                     'integration.related': ops.integration.related, 'integration.reintegrate': ops.integration.reintegrate,
                     'data.purge_connection': ops.data.purge_connection, 'jobs.get': ops.job}
         if name == 'analysis.run':

@@ -63,6 +63,11 @@ class HealthOperations:
             return ChannelSyncService(self.engine).query(self.context, account_id, entity, start, end, limit, cursor)
         window = TimeRange(start, end) if start is not None or end is not None else None
         return self.engine.query(self.context, account_id, window, entity)
+
+    def profile(self, *, account_id='self'):
+        from ..engine.profile import read_profile
+        return read_profile(self.engine, self.context, account_id)
+
     def explain(self, entity_id, *, account_id='self'):
         return self.engine.explain(self.context, entity_id, account_id)
 
