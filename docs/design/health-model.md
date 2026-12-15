@@ -108,7 +108,7 @@ HealthRecord<T>
 
 `Sleep('in_bed')` 以在床样本为窗，`Sleep('reported')` 使用来源事件。kind 默认 unknown，明确报告可用 main 或 nap。时间统一为 UTC，原始偏移见 source_event_start/end。阶段与评估可通过 `Projection.sleep_id` 明确指向同户同连接事件。无明确关联的阶段仅在 `native_source` 可辨别、来源一致并完整落入唯一在床窗时关联。评估独立更新。失去窗口的阶段仍能查询，偏移为 null。
 
-`sleep-union-v1` 扫描区间端点，重复段只算一次。未细分睡眠与细分重叠时采用细分。互斥细分冲突仍计睡着并集，睡醒冲突段不计入任一已观测量。gap_seconds 和 conflict_seconds 分别记缺口和冲突。coverage 为 complete、partial 或 conflict。in_bed_seconds 单独记录。observed_asleep_seconds、observed_awake_seconds 及 stage_durations 的 core、light、deep、rem、asleep_unspecified 在完整覆盖时可为零。total_sleep_seconds 优先采用来源报告，否则仅完整覆盖时计算。stage_ids 和 assessment_ids 可逐条解释，反向关联与冲突区间见 `health.explain` 的 sleep。每次关联读取最多 4096 项，超限回滚并保留待办。
+`sleep-union-v1` 扫描区间端点，重复段只算一次。未细分睡眠与细分重叠时采用细分。互斥细分冲突仍计睡着并集，睡醒冲突段不计入任一已观测量。gap_seconds 和 conflict_seconds 分别记缺口和冲突。coverage 为 complete、partial 或 conflict。in_bed_seconds 单独记录。observed_asleep_seconds、observed_awake_seconds 及 stage_durations 的 core、light、deep、rem、asleep_unspecified 在完整覆盖时可为零。total_sleep_seconds 优先采用来源报告，否则仅完整覆盖时计算。原始字段状态保存在 `health.explain` 的 `source_field_states`。完整覆盖推导出的时长标为 present，失去覆盖后恢复来源状态，来源未给状态时使用 not_reported。stage_ids 和 assessment_ids 可逐条解释，反向关联与冲突区间见 `health.explain` 的 sleep。每次关联读取最多 4096 项，超限回滚并保留待办。
 
 ### 样本与汇总
 

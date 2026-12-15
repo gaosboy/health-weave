@@ -251,3 +251,65 @@ class UnifiedHealthTests(unittest.TestCase):
                                  {'point', 'mean'})
             with self.assertRaises(ValueError):
                 e.ActivityRingSummary('duration', 'UTC', move_energy_kcal=0)
+
+    def test_sleep_source_state_survives_coverage_and_withdrawal(self):
+        with SyntheticChannel() as h:
+            _, b = h.owners
+            start, end = BASE.isoformat(), (BASE + timedelta(minutes=10)).isoformat()
+            key = 'total_sleep_seconds'
+
+            def check(value, state, basis):
+                event, = h.ops.health.query(account_id=b, entity='sleep').records
+                info = h.ops.health.explain(event.entity_id, account_id=b)
+                self.assertEqual(event.payload.total_sleep_seconds, value)
+                self.assertEqual(event.field_states[key], state)
+                self.assertEqual(info['field_states'][key], state)
+                self.assertEqual(info['sleep']['total_basis'], basis)
+                self.assertEqual(info['source_field_states'][key], source_state)
+                return event.entity_id
+
+            for source_state in ('unknown', 'explicit_null', 'not_reported', 'unreadable', 'present'):
+                with self.subTest(source_state=source_state):
+                    reported = 0 if source_state == 'present' else None
+                    basis = 'reported' if reported is not None else 'not_reported'
+                    window = e.Sleep('reported', 'main', total_sleep_seconds=reported)
+                    h.submit(b, 'win', e.Projection('s', 'sleep', window, start, end,
+                                                   field_states={key: source_state}, native_source='X'))
+                    identity = check(reported, source_state, basis)
+                    h.interval(b, 'stage', 'core', 0, 10, sleep_id=identity)
+                    h.restart()
+                    h.ops.integration.rebuild(account_id=b)
+                    check(600 if reported is None else reported, 'present',
+                          'coverage' if reported is None else 'reported')
+                    h.remove(b, 'stage')
+                    self.assertEqual(check(reported, source_state, basis), identity)
+
+    def test_absolute_stage_offset_requires_resolved_window(self):
+        with SyntheticChannel() as h:
+            _, b = h.owners
+
+            def stage(start, offset, source=None):
+                times = [(BASE + timedelta(minutes=n)).isoformat() for n in (start, start + 10)]
+                payload = e.SleepStageInterval('core', 'core', 'test', offset, 600)
+                h.submit(b, 'orphan', e.Projection('s', 'sleep_stage_interval', payload, *times,
+                                                  native_source=source))
+
+            def offset():
+                row, = h.ops.health.query(account_id=b, entity='sleep_stage_interval').records
+                return row.payload.offset_seconds
+
+            stage(0, 123)
+            self.assertIsNone(offset())
+            h.restart()
+            h.replay(b)
+            h.ops.integration.rebuild(account_id=b)
+            self.assertIsNone(offset())
+            h.interval(b, 'win', 'in_bed', 0, 60)
+            stage(10, None, 'X')
+            self.assertEqual(offset(), 600)
+            stage(10, 600)
+            self.assertIsNone(offset())
+            window, = h.ops.health.query(account_id=b, entity='sleep').records
+            self.assertFalse(window.payload.stage_ids)
+            h.remove(b, 'win')
+            self.assertIsNone(offset())

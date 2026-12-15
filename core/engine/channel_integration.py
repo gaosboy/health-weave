@@ -146,6 +146,9 @@ def _replace_outputs(db, conn, revision, result, version):
         lineage = {**output.lineage, **evidence, 'source': {**source_details, **evidence},
                    'evidence': evidence,
                    'source_event_start': output.start, 'source_event_end': output.end}
+        if output.entity_type == 'sleep':
+            # Derived coverage may temporarily supply a value absent from the source.
+            lineage['source_field_states'] = output.field_states
         if output.native_source:
             lineage['native_source'] = output.native_source
         if isinstance(output.payload, BloodPressure):

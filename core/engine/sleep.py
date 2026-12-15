@@ -78,11 +78,13 @@ def _summary(window, members):
                       total_sleep_seconds=total, gap_seconds=gap, conflict_seconds=conflict,
                       coverage='conflict' if conflict else 'complete' if complete else 'partial',
                       stage_durations=StageDurations(**{k: observed(totals[k]) for k in vars(StageDurations())}))
-    states = {}
-    for key in ('observed_asleep_seconds', 'observed_awake_seconds', 'in_bed_seconds', 'total_sleep_seconds'):
-        states[key] = 'present' if getattr(payload, key) is not None else 'not_reported'
-    for key, value in vars(payload.stage_durations).items():
-        states['stage_durations.' + key] = 'present' if value is not None else 'not_reported'
+    # Always start from source evidence, never the previously materialized summary.
+    states = json.loads(window['lineage_json']).get('source_field_states', {})
+    durations = {key: getattr(payload, key) for key in (
+        'observed_asleep_seconds', 'observed_awake_seconds', 'in_bed_seconds', 'total_sleep_seconds')}
+    durations.update({'stage_durations.' + key: value for key, value in vars(payload.stage_durations).items()})
+    for key, value in durations.items():
+        states[key] = 'present' if value is not None else states.get(key, 'not_reported')
     states['coverage'] = 'conflict' if conflict else 'present'
     return payload, states, dict(rule=RULE, conflicts=conflicts, total_basis=(
         'reported' if original.total_sleep_seconds is not None else 'coverage' if complete else 'not_reported'))
@@ -110,7 +112,7 @@ def _recompute(db, owner, identity):
     payload, states, derivation = _summary(window, members)
     derivation['inputs'] = [dict(entity_id=r['entity_id'], **json.loads(r['lineage_json'])['evidence'])
                             for r in members]
-    _update(db, window, payload, {**json.loads(window['field_states_json']), **states}, derivation)
+    _update(db, window, payload, states, derivation)
 
 
 def _nearby(db, window):
@@ -170,11 +172,21 @@ def maintain(db, conn, current, outputs, ids):
                 affected.add(old['parent_id'])
             db.execute('DELETE FROM sleep_inputs WHERE account_id=? AND entity_id=?', key)
 
+    # Keep legacy episode-relative offsets only when the episode supplies their origin.
+    episodes = [item for item in outputs if item.entity_type == 'sleep_episode']
     for output in outputs:
         if output.entity_type not in KINDS:
             continue
-        if output.entity_type != 'sleep' and not (output.native_source or output.sleep_id):
-            continue
+        if not (output.native_source or output.sleep_id):
+            if output.entity_type == 'sleep_assessment':
+                continue
+            if output.entity_type == 'sleep_stage_interval':
+                if not output.start:
+                    continue
+                if (len(episodes) == 1 and episodes[0].start
+                        and output.payload.offset_seconds == _seconds(episodes[0].start, output.start)):
+                    continue
+                # Absolute stages without a source still need _assign to clear stale offsets.
         identity = ids[output.key]
         if output.sleep_id and not db.execute("""SELECT 1 FROM unified_records JOIN channel_records
             USING(account_id,channel_record_id) WHERE account_id=? AND connection_id=?
