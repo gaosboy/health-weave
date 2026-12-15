@@ -1,6 +1,6 @@
-# 统一健康模型升级规格（v3.1，待确认）
+# 统一健康模型升级规格（v3.1，已确认）
 
-单元 `unified-health-model`。代码基线为 `1639afa`，起始工作区干净。按[需求](../request.md)为 Apple Health 扩展统一模型和公开查询。先完成独立的模型与查询验收，再把提交交给[接收服务单元](../apple-health-service/unit-spec.md)。更新[统一健康模型设计](../../../design/health-model.md)、实体清单、词汇表及相关查询说明。Oura 整合器、旧健康库迁移及对旧投影的兼容工作属于后续任务。
+单元 `unified-health-model`。派发基线为 `1d03bfad143821de26ff9412f0edb29d18b82ba4`，起始工作区干净。按[需求](../request.md)为 Apple Health 扩展统一模型和公开查询。先完成独立的模型与查询验收，再把提交交给[接收服务单元](../apple-health-service/unit-spec.md)。更新[统一健康模型设计](../../../design/health-model.md)、实体清单、词汇表及相关查询说明。Oura 整合器、旧健康库迁移及对旧投影的兼容工作属于后续任务。
 
 ## Account 归属
 

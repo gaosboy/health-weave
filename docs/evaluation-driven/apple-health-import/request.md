@@ -1,4 +1,4 @@
-# Apple Health 渠道导入需求（v3.1，待确认）
+# Apple Health 渠道导入需求（v3.1，已确认）
 
 ## 原始需求
 

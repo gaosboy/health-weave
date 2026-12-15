@@ -1,4 +1,4 @@
-# Apple Health 接收服务规格（v3.1，待确认）
+# Apple Health 接收服务规格（v3.1，已确认）
 
 ## 基线与目标
 
