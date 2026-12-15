@@ -2,7 +2,7 @@
 
 ## 基线与目标
 
-单元 `apple-health-service`。本轮代码起点为 `1639afa`，初始工作区和暂存区干净。本单元以[统一模型单元](../unified-health-model/unit-spec.md)验收的确切候选为开发基线，派发前记录 SHA。依据[需求 v3.1](../request.md)和[计划 v3.1](../plan.md)实现 `apple_health` 推送渠道。记录 HTTP API、渠道数据模型、整合器的独立版本。本文的 Apple 官方资料于 2026-12-15 查阅，后续 API 与映射参考沿用对应证据。
+单元 `apple-health-service`。派发基线为 `47ee3043bed0a1a40df9ea87c9274a40660b4aaf`，起始工作区干净。该提交合入了[统一模型独立验收](../unified-health-model/evaluation-02.md)通过的候选 `09b1f21db1851d3e8fe4516a98e315edeeab0562`。依据[需求 v3.1](../request.md)和[计划 v3.1](../plan.md)实现 `apple_health` 推送渠道。记录 HTTP API、渠道数据模型、整合器的独立版本。本文的 Apple 官方资料于 2026-12-15 查阅，后续 API 与映射参考沿用对应证据。
 
 ## HealthKit 对象及其采集语义
 
