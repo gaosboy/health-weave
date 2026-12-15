@@ -6,7 +6,7 @@
 
 ### Apple Health 模型升级提案
 
-待初审与实现。拟新增按字段读取的当前健康档案，身高和体重各有历史测量及来源，出生日期等特征独立更新。拟为血压、HRV、血氧、呼吸率、体温、区间活动量及活动环提供独立类型。该任务同时规定哪些对象继续使用现有睡眠、心率和运动模型。对应实体、时间和单位约束、字段选值与验收要求见[统一健康模型升级规格](../evaluation-driven/apple-health-import/unified-health-model/unit-spec.md)。
+待初审与实现。拟以 `Account` 为归属独立保存 `HealthProfile`，身高、体重、BMI、体脂、去脂体重、腰围及其他档案属性各自更新并保留来源。拟用独立 `Sleep` 实体表达单次睡眠，明确在床、已观测睡眠、清醒、未知区间及阶段和评估的关系。血压、HRV、血氧、呼吸率、体温、区间活动量和活动环也采用领域类型。字段级选值、睡眠事件装配、撤回、时间与单位约束和验收要求见[统一健康模型升级规格](../evaluation-driven/apple-health-import/unified-health-model/unit-spec.md)。
 
 ## 1. 渠道模型与统一模型
 

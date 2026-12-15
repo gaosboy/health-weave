@@ -1,4 +1,4 @@
-# Apple Health 渠道导入需求（v2，待确认）
+# Apple Health 渠道导入需求（v3，待确认）
 
 ## 原始需求
 
@@ -20,6 +20,12 @@
 - 身高、体重等进入对应账户的健康档案。保留测量历史与来源，并检查抽象模型是否会让应用误解数据语义。
 - 为需要扩展的统一模型安排独立开发单元，优先满足 Apple Health，更新统一模型设计文档。Oura 整合器由用户后续单独升级。
 
+## v3 修订
+
+- 用户确认其余 v2 设计可以执行，并提出两项模型调整。
+- `HealthProfile` 是每个 Account 下独立保存的健康档案。各项身体指标用独立的类型化字段表达，按各自来源和时间更新。
+- 睡眠用独立的 `Sleep` 统一实体表达，由模型规格定义单次睡眠记录、阶段和评估关系，以及 Apple Health 整合依据。
+
 ## 交付范围
 
 - Health Weave 本地 HTTP 接收服务，包含账户查询、关联账户、签名校验和串行上传。iOS 从活跃账户列表选择目标，本地配对凭证在绑定后限定到该连接。
@@ -27,4 +33,4 @@
 - 模拟 iOS 脚本通过真实 HTTP API 模拟账户查询、绑定和签名上传。测试覆盖账户归属、MD5、响应、原始归档、渠道修订、整合、重试、恢复和清理。
 - iOS App、真机授权和读取由后续开发完成。当前验证使用合成数据和临时运行目录。
 
-本轮方案见[计划 v2](plan.md)、[统一模型规格 v2](unified-health-model/unit-spec.md)和[接收服务规格 v2](apple-health-service/unit-spec.md)。
+本轮方案见[计划 v3](plan.md)、[统一模型规格 v3](unified-health-model/unit-spec.md)和[接收服务规格 v3](apple-health-service/unit-spec.md)。

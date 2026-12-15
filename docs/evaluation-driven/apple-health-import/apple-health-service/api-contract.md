@@ -1,6 +1,6 @@
-# Apple Health 本地 HTTP 契约（v2，待确认）
+# Apple Health 本地 HTTP 契约（v2）
 
-首发路由前缀为 `/v1/apple-health`，请求和响应使用 UTF-8 JSON。此文件是 v2 初审规格，路由版本和评审稿版本独立。[服务单元](unit-spec.md)定义请求树、渠道校验和归档规则。
+首发路由前缀为 `/v1/apple-health`，请求和响应使用 UTF-8 JSON。路由版本和评审稿版本独立。[服务单元](unit-spec.md)定义请求树、渠道校验和归档规则。
 
 ## 账户和连接
 

@@ -1,8 +1,8 @@
-# Apple Health 接收服务规格（v2，待确认）
+# Apple Health 接收服务规格（v3，待确认）
 
 ## 基线与目标
 
-单元 `apple-health-service`。本轮代码起点为 `ef751f1`，初始工作区和暂存区干净。本单元以[统一模型单元](../unified-health-model/unit-spec.md)验收的确切候选为开发基线，派发前记录 SHA。依据[需求 v2](../request.md)和[计划 v2](../plan.md)实现 `apple_health` 推送渠道。记录 HTTP API、渠道数据模型、整合器的独立版本。本文的 Apple 官方资料于 2026-12-15 查阅，后续 API 与映射参考沿用对应证据。
+单元 `apple-health-service`。本轮代码起点为 `1639afa`，初始工作区和暂存区干净。本单元以[统一模型单元](../unified-health-model/unit-spec.md)验收的确切候选为开发基线，派发前记录 SHA。依据[需求 v3](../request.md)和[计划 v3](../plan.md)实现 `apple_health` 推送渠道。记录 HTTP API、渠道数据模型、整合器的独立版本。本文的 Apple 官方资料于 2026-12-15 查阅，后续 API 与映射参考沿用对应证据。
 
 ## HealthKit 对象及其采集语义
 
@@ -67,9 +67,9 @@ iOS 客户端按受支持、获授权且实际可读取的类型穷尽历史。A
 - 有时间窗口的收集与整合覆盖按账户、连接、原生资源、范围类型和时区单独计算，分离不相邻范围。待整合关联到该页触及的修订，覆盖在整合确认后推进。HTTP 收集回执与整合状态分开返回；整合失败时保留渠道证据和待办，并可经现有 `sync.recover` 与 `integration.reintegrate` 离线处理。`sync.run` 对推送连接返回明确的处理结果，混合场景保留既有拉取渠道能力。`health.query`、`health.explain`、`integration.related` 沿用公开入口。
 - `AppleHealthIntegrator` 使用版本化映射、稳定子键和字段级血缘。顶层统计与明细在统一侧选择合适的表达，避免将同一数量同时当作汇总和独立采样计入。通过无统一结果的渠道修订覆盖其他可接收对象。整合错误与预算失败保留渠道修订和待办。
 
-统一实体和原生字段的映射以[模型规格中的映射表](../unified-health-model/unit-spec.md#apple-health-与统一实体的映射)为准。服务单元特别验证 `health.profile` 随各字段的来源记录更新和撤回，健康记录可用 `health.query` 独立查询历史。
+统一实体和原生字段的映射以[模型规格中的映射表](../unified-health-model/unit-spec.md#apple-health-与统一实体的映射)为准。独立原生体测和特征提供本次来源所负责的档案字段证据。睡眠类别保留绝对时间、原生枚举及来源设备，按[独立睡眠模型](../unified-health-model/unit-spec.md#独立睡眠模型)建立或修订 `Sleep` 及阶段关系。服务单元验证 `health.profile` 的逐字段更新和撤回，及 `health.query` 对 `sleep`、`sleep_stage_interval` 和体测历史的读取。
 
 ## 交付与验收范围
 
 - 允许修改 `core/adapters/link/`、Apple Health 整合器及其注册、为接收和发现推送渠道所必需的 `core/language/`、`core/engine/`、`core/toolchain/`、`core/applications/`，以及 `tests/`、`docs/apple-health-api/` 和受影响的文档、索引及 Skill 说明。模拟客户端放在 `tests/` 并配运行说明，使用 HTTP、合成 Apple 标识及记录，可在单机用密钥替身和临时运行目录验证。Oura 整合器由后续任务升级。
-- 验收通过实际 HTTP 与 ToolChain 公共读取端，核验活跃账户筛选、身份与 Owner 绑定、MD5 校验顺序、响应契约、分批导入、长记录、档案和体测历史、时间与单位、重试、撤回、空值状态、原始字节归档、完整渠道修订、统一关联和离线重放。异常场景覆盖错误凭证、跨账户上传、签名缺失或与编码字节不配、越序和冲突、畸形或过大请求、部分故障、失去密钥及清理隔离。签名失败应能证明未归档或写入任何健康状态。原有测试及合成流程按影响运行回归。
+- 验收通过实际 HTTP 与 ToolChain 公共读取端，核验活跃账户筛选、身份与 Owner 绑定、MD5 校验顺序、响应契约、分批导入、长记录、档案字段和体测历史、睡眠事件及阶段关联、时间与单位、重试、撤回、空值状态、原始字节归档、完整渠道修订、统一关联和离线重放。异常场景覆盖错误凭证、跨账户上传、签名缺失或与编码字节不配、越序和冲突、畸形或过大请求、部分故障、失去密钥及清理隔离。签名失败应能证明未归档或写入任何健康状态。原有测试及合成流程按影响运行回归。
