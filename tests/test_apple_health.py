@@ -1,5 +1,6 @@
 """Development regressions for the synthetic Apple Health client and receiver."""
 from contextlib import ExitStack
+import json
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -34,6 +35,60 @@ class AppleHealth(unittest.TestCase):
 
     def rows(self, entity):
         return self.ops.health.query(entity=entity).records
+
+    def test_uuid_tombstone_survives_new_streams_and_offline_replay(self):
+        conn, = self.ops.connections.list()
+        store = self.runtime.engine.links['apple_health'].channel_store()
+        payload = page('quantity', Q+'StepCount', dict(quantity=quantity(37, 'count')), end_date=END)
+        sample = payload['records'][0]
+        original, stale, orphan = uuid4(), uuid4(), uuid4()
+        self.put(payload, stream=original)
+        recent = dict(payload, records=[dict(sample, data=dict(quantity=quantity(42, 'count')))])
+        self.put(recent)
+        self.assertEqual(self.rows('step_count')[0].payload.count, 42)
+        self.put(dict(payload, records=[dict(operation='delete', uuid=sample['uuid'].upper())]))
+        tombstone, = store.current(conn)
+        self.assertEqual((tombstone.revision, tombstone.payload['operation']), (3, 'delete'))
+
+        def withdrawn():
+            self.assertEqual(store.current(conn), [tombstone])
+            self.assertFalse(self.rows('step_count'))
+            self.assertEqual(store.pending_count(conn), 0)
+
+        withdrawn()
+        self.assertTrue(self.put(payload, stream=original)['page']['duplicate'])
+        receipt = self.put(payload, stream=stale)['page']
+        self.assertFalse(receipt['duplicate'])
+        self.assertEqual(receipt['collection']['new_revisions'], 0)
+        self.assertEqual(receipt['integration']['confirmed_revisions'], 1)
+        self.assertEqual(self.put(payload, stream=stale)['page'], dict(receipt, duplicate=True))
+        self.assertEqual(self.put(recent)['page']['collection']['new_revisions'], 0)
+        withdrawn()
+        with patch.object(Store, 'ingest', side_effect=OSError):
+            self.put(payload, 503, orphan)
+        for _ in range(2):
+            self.assertEqual(self.ops.sync.recover()['status'], 'succeeded')
+            withdrawn()
+        self.assertTrue(self.put(payload, stream=orphan)['page']['duplicate'])
+        self.assertEqual(self.ops.integration.reintegrate(connection_id=conn.connection_id)['status'], 'succeeded')
+        withdrawn()
+        archive = self.runtime.archive
+        batch, = [b for b in archive.batches(conn) if b.archive_id == receipt['page_id']]
+        self.assertEqual(archive.read(batch, conn), json.dumps(payload, ensure_ascii=False).encode())
+
+        other = self.ops.accounts.create('Other').account_id
+        with serve(self.runtime, self.owner) as session:
+            request(session, 'POST', 'account-bindings',
+                    dict(account_id=other, apple_user_id='synthetic.other'), 201)
+            request(session, 'PUT', f'accounts/{other}/streams/{stale}/pages/0', payload)
+        row, = self.ops.health.query(account_id=other, entity='step_count').records
+        self.assertEqual(row.payload.count, 37)
+        withdrawn()
+        distance = page('quantity', Q+'DistanceWalkingRunning', dict(quantity=quantity(10, 'm')),
+                        uuid=sample['uuid'], end_date=END)
+        self.put(distance)
+        self.assertEqual(self.rows('activity_distance')[0].payload.meters, 10)
+        self.assertFalse(self.rows('step_count'))
 
     def test_orphan_evidence_and_ack(self):
         payload = page('quantity', Q+'StepCount', dict(quantity=quantity(7, 'count')), end_date=END)

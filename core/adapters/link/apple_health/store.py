@@ -207,7 +207,16 @@ class Store:
                 head = db.execute('''SELECT revision_id,revision,payload_hash FROM heads JOIN revisions
                     USING(connection_id,revision_id,resource,key_hash) WHERE connection_id=? AND resource=?
                     AND key_hash=?''', index).fetchone()
-                if head and head['payload_hash'] == digest:
+                # A fresh stream cannot restore a deleted UUID. Link its receipt
+                # to the tombstone, including any outstanding withdrawal work.
+                reuse_head = head and head['payload_hash'] == digest
+                if (head and not reuse_head and record['operation'] == 'upsert'
+                        and page['resource']['kind'] not in ('activity_summary', 'characteristic')):
+                    prior = db.execute('SELECT payload FROM revisions WHERE connection_id=? AND revision_id=?',
+                                       (cid, head['revision_id'])).fetchone()
+                    _, current = decode(cipher.decrypt(prior['payload']))
+                    reuse_head = current['operation'] == 'delete'
+                if reuse_head:
                     links.append(head['revision_id'])
                     continue
                 version = head['revision'] + 1 if head else 1
