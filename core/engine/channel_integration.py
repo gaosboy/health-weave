@@ -1,7 +1,7 @@
 """Channel integration, association lookup and atomic replacement."""
 from dataclasses import asdict, dataclass, replace
 import json
-from uuid import NAMESPACE_URL, uuid5
+from ..language.channel import entity_id as projected_id
 
 from .service import encode
 from . import profile, sleep
@@ -157,8 +157,7 @@ def _replace_outputs(db, conn, revision, result, version):
             lineage['origin_identity'] = asdict(output.origin_identity)
         values = (_utc(output.start), _utc(output.end), output.reporting_date, encode(output.payload),
                   encode(output.field_states), encode(lineage))
-        ids[key] = previous['entity_id'] if previous else str(uuid5(
-            NAMESPACE_URL, 'health-weave/entity/' + encode([owner, record_id, key])))
+        ids[key] = previous['entity_id'] if previous else projected_id(owner, record_id, key)
         if previous:
             db.execute('''UPDATE unified_records SET active=1, revision=revision+1, start=?, end=?,
                 reporting_date=?,payload_json=?,field_states_json=?,lineage_json=? WHERE entity_id=?''',

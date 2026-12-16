@@ -4,6 +4,11 @@ import json
 from uuid import NAMESPACE_URL, uuid5
 
 
+def entity_id(owner, channel_record_id, child_key):
+    identity = json.dumps([owner, channel_record_id, child_key], separators=(',', ':'))
+    return str(uuid5(NAMESPACE_URL, 'health-weave/entity/' + identity))
+
+
 @dataclass(frozen=True)
 class ChannelRevision:
     account_id: str

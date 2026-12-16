@@ -10,6 +10,7 @@ All suites use synthetic data, platform doubles, and temporary directories. Run 
 
 | Files | Coverage / purpose |
 | --- | --- |
+| [apple_health_client.py](apple_health_client.py), `test_apple_health.py` | Run `PYTHONPATH="$PWD" .venv/bin/python tests/apple_health_client.py` for [synthetic loopback pairing and upload](../docs/apple-health-api/README.md). Regressions cover recovery, mapping and mixed sync. |
 | `test_language.py`, `test_boundaries.py`, `test_components.py` | Health validation, layer imports, component contracts and replacement |
 | `test_archive.py`, `test_pipeline.py` | Evidence protection, owner scope, sync/integration, revisions, deletion, rollback, recovery, and idempotency |
 | `test_dashboard_export.py` | Legacy paging, offline journal encoding and signal dates |

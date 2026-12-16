@@ -19,6 +19,10 @@ Run the executable with `--help` and `sources` to inspect actual capabilities. T
 
 For a synthetic walkthrough, run `health-weave --runtime-dir /path/to/demo-records demo` using the installed executable. It creates two demo accounts, synchronizes three observations of 60, 70 and 80 steps, and returns a report path. This command enables demo-only file keys. For subsequent synthetic operations on that root, pass `--demo-keys` before the subcommand.
 
+## Receive Apple Health pages
+
+Only on explicit user authorization, have the operator run `health-weave --actor CALLER_ID apple-health serve --token-file PRIVATE_NEW_PATH` with the system keyring. The operator transfers the pairing file privately to the client and stops the server after upload. Never request the bearer, Apple identity or health data in chat. HTTP defaults to loopback and is plaintext. The client selects an active Owner and sends pages. Pull sync reports `push_only`. Use owner-scoped profile, query, explain and related operations, and recover pending integrations offline. Keep overlapping step samples separate.
+
 ## Bind Oura accounts
 
 Use the installed executable: `health-weave oura bind`. This launches one interactive terminal wizard. Have the user run it in a terminal they control on the computer where their browser runs. Do not collect the Client Secret in chat, pipe it to stdin, place it in command arguments, or type it through agent tools: secret entry belongs to the user. Binding rejects noninteractive stdin. If the user offers a Secret, direct them to the hidden terminal prompt. Do not start real authorization until the user requests it.

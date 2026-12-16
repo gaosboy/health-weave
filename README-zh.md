@@ -2,9 +2,9 @@
 
 [English](README.md)
 
-Health Weave 是面向智能体和家庭成员的本地多数据源健康系统。保留来源证据，通过公共操作提供统一查询、分析与报告。已支持 Oura 绑定与渠道优先健康同步；WHOOP 和 Apple Health 连接器仍为计划接入。
+Health Weave 是面向智能体和家庭成员的本地多数据源健康系统。保留来源证据，通过公共操作提供统一查询、分析与报告。已支持 Oura 绑定与渠道优先健康同步；[Apple Health 接收服务](docs/apple-health-api/README.md)支持本地客户端上传。WHOOP 仍为计划接入。
 
-Oura 已支持 OAuth 绑定，以及串行采集 → 加密归档 → Oura 渠道模型入库 → 映射 → 统一整合 → 查询。独立合成演示覆盖分析与 HTML 报告，WHOOP 和 Apple Health 连接器尚未实现，详见[运行能力与限制](docs/design/runtime.md)。
+Oura 已支持 OAuth 绑定，以及串行采集 → 加密归档 → Oura 渠道模型入库 → 映射 → 统一整合 → 查询。独立合成演示覆盖分析与 HTML 报告，详见[运行能力与限制](docs/design/runtime.md)。
 
 ## 安装与运行
 
@@ -53,7 +53,7 @@ CLI 同步日期结束值包含当日，公共 Python 范围和日期查询结�
 
 资源、时间片和游标页严格串行。每页先归档原始字节，完整写入私有 Oura 模型，再映射到强类型统一实体。映射失败保留渠道数据，可用 `recover` 离线恢复。结果区分 `collected_through`、`integrated_through`、待处理数量及逐项目错误；部分或失败返回非零退出码。[映射清单](docs/oura-api/mapping.md)说明仅保留在渠道的字段及映射工作预算。
 
-协助家人时，在命令前使用 `--actor ACTOR_ID`，在 `sync` 后使用 `--account OWNER_ID`；Oura 同步的 `--account ACCOUNT_ID` 选择该 Account 关联的 Oura；省略、空字符串或不带值时选择已配置默认 Account，独立于 `--actor`。显式 `--account self` 仍指调用者。省略调用者时使用已配置默认账户，同步不会新建账户；缺少默认账户或目标未关联 Oura 时明确报错。通用 `sync --source oura` 支持相同的同步选择参数，仍输出 JSON。`query --entity sleep_episode` 或 Python `ops.health.query(...)` 读取统一健康实体；`ops.devices.query(...)` 独立查询设备。模型保留测量方法与上下文，SDNN、RMSSD 和方法未知的 HRV 分开，不混合不同平台评分。WHOOP 和 Apple Health 仅参与模型设计，尚未接入。
+协助家人时，在命令前使用 `--actor ACTOR_ID`，在 `sync` 后使用 `--account OWNER_ID`；Oura 同步的 `--account ACCOUNT_ID` 选择该 Account 关联的 Oura；省略、空字符串或不带值时选择已配置默认 Account，独立于 `--actor`。显式 `--account self` 仍指调用者。省略调用者时使用已配置默认账户，同步不会新建账户；缺少默认账户或目标未关联 Oura 时明确报错。通用 `sync --source oura` 支持相同的同步选择参数，仍输出 JSON。`query --entity sleep_episode` 或 Python `ops.health.query(...)` 读取统一健康实体；`ops.devices.query(...)` 独立查询设备。模型保留测量方法与上下文，SDNN、RMSSD 和方法未知的 HRV 分开，不混合不同平台评分。使用 `apple-health serve --token-file PATH` 接收配对客户端上传的 Apple Health 数据。
 
 用 `query --entity heart_rate` 查询 Oura 心率点和睡眠窗口统计。主睡眠提供最低心率时，还可用 `query --entity heart_rate_estimate` 查询静息估计。步数演示请使用新目录，旧版 BPM 观测与序列没有转换层。
 

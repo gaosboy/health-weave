@@ -166,6 +166,8 @@ class Engine:
     def connect(self, context, source, account_id='self', external_account_ref=None):
         if source not in self.links:
             raise HealthError('SOURCE_UNAVAILABLE', 'Source adapter is not enabled')
+        if self.links[source].describe().get('push'):
+            raise HealthError('PAIRING_REQUIRED', 'Use the push receiver to pair this source')
         if self.links[source].describe().get('oauth'):
             raise HealthError('AUTHORIZATION_REQUIRED', 'Use the source interactive authorization flow before creating its connection')
         with writer_lock(self.paths):

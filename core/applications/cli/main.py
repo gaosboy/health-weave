@@ -84,6 +84,12 @@ def parser():
     result.add_argument('--actor', help='Calling Account ID; distinct from the data Owner')
     result.add_argument('--demo-keys', action='store_true', help='Use file keys for synthetic sources only; not for real health data')
     commands = result.add_subparsers(dest='command', required=True)
+    apple = commands.add_parser('apple-health').add_subparsers(dest='apple_command', required=True)
+    serve = apple.add_parser('serve', help='Receive Apple Health pages over trusted local HTTP')
+    serve.add_argument('--host', default='127.0.0.1', help='Loopback or a specific trusted private IPv4 address')
+    serve.add_argument('--port', type=int, default=8765)
+    serve.add_argument('--token-file', type=Path, required=True, help='New private pairing file')
+    serve.add_argument('--namespace', default='local', help='Apple developer identity namespace')
     commands.add_parser('init')
     commands.add_parser('demo', help='Run the synthetic end-to-end example, using demo-only file keys')
     commands.add_parser('sources')
@@ -157,6 +163,13 @@ def main(argv=None):
             default = runtime.operations().accounts.default()
             caller = default.account_id if default else None
         ops = runtime.operations(caller, client='cli')
+        if args.command == 'apple-health':
+            try:
+                ops.serve_receiver('apple_health', host=args.host, port=args.port,
+                                   token_file=args.token_file, namespace=args.namespace)
+            except KeyboardInterrupt:
+                return 130
+            return 0
         if args.command == 'oura':
             from .oura import bind, guide, select_ops, read_line, write_line
             if args.oura_command == 'guide':

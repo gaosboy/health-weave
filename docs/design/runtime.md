@@ -14,7 +14,7 @@ health-weave --runtime-dir "$PWD/.runtime/demo" demo
 
 ## 公共操作
 
-模型 v3 支持[独立档案、睡眠和体测](health-model.md#账户档案与证据)。使用 `health-weave --actor <caller> profile --account <owner>` 读取档案，或以 `query --entity sleep`、`query --entity body_weight` 等分别读取历史。省略 Owner 时使用调用者。此版本只提供统一模型入口，尚未接入 Apple Health 接收服务。旧渠道的 health_profile 和 sleep_episode 仍由原映射提供。
+模型 v3 支持[独立档案、睡眠和体测](health-model.md#账户档案与证据)。使用 `health-weave --actor <caller> profile --account <owner>` 读取档案，或以 `query --entity sleep`、`query --entity body_weight` 等分别读取历史。省略 Owner 时使用调用者。[Apple Health 接收服务](../apple-health-api/README.md)通过本地 HTTP 接收配对客户端的分页上传。拉取同步单独列出 push_only 连接，离线恢复处理待整合修订。旧渠道的 health_profile 和 sleep_episode 仍由原映射提供。
 
 `health.query` 可按 `heart_rate`（采样与窗口统计）和 `heart_rate_estimate`（静息与步行估计）分别读取已写入的 bpm 记录，`all` 包含两类记录，均沿用目标账户范围。详见[心率模型](health-model.md#心率采样统计与行为估计)。Oura 整合器 v2 将直接心率及睡眠、正念数组映射为点，将睡眠平均值与最低值写入同一窗口统计。主睡眠最低值另生成静息估计。Observation 与 SignalSeries 不再承载 bpm，旧记录无转换层。合成演示分析三条步数观测。
 

@@ -69,7 +69,8 @@ def parse_boundary(value, kind):
 
 
 class ChannelSyncService:
-    def __init__(self, engine):
+    def __init__(self, engine, context=None):
+        self.context = context
         self.engine = engine
         self._after = {}
 
@@ -80,6 +81,13 @@ class ChannelSyncService:
                 row = db.execute('SELECT account_id,source,status FROM connections WHERE connection_id=?', (conn.connection_id,)).fetchone()
                 if not row or tuple(row) != (conn.account_id, conn.source, 'active'):
                     raise HealthError('CONNECTION_UNAVAILABLE', 'Connection is no longer active')
+                link = self.engine.links[conn.source]
+                if link.describe().get('push'):
+                    self.engine.owner(db, self.context, conn.account_id)
+                    if not db.execute('SELECT 1 FROM connections WHERE connection_id=? AND adapter_account_ref=?',
+                                      (conn.connection_id, conn.adapter_account_ref)).fetchone():
+                        raise HealthError('CONNECTION_UNAVAILABLE', 'Connection binding has changed')
+                    link.check_binding(conn)
             yield
 
     def lease(self, conn):
@@ -222,11 +230,11 @@ class ChannelSyncService:
                                'connection_id': conn.connection_id, 'stage': 'integration'})
             return None
 
-    def drain(self, conn):
+    def drain(self, conn, **filters):
         store = self.engine.links[conn.source].channel_store()
         after, applied, errors = self._after.get(conn.connection_id, 0), 0, []
         settled = set()
-        while pending := store.pending(conn, after=after, limit=1):
+        while pending := store.pending(conn, after=after, limit=1, **filters):
             revision = pending[0]
             after = self._after[conn.connection_id] = revision.revision_id
             count = self._attempt(conn, revision, store, errors)
@@ -288,6 +296,7 @@ class ChannelSyncService:
             return related(db, owner, **filters)
 
     def reintegrate(self, context, *, account_id='self', connection_id=None, source=None, items=None):
+        self.context = context
         connections = channel_connections(self.engine, context, account_id, connection_id, source)
         connections = [c for c in connections if c.source in self.engine.integrators and c.status == 'active']
         if not connections:
@@ -360,6 +369,7 @@ class ChannelSyncService:
                     'mode': mode, 'requested': {'start': start, 'end': end, 'timezone': timezone}, 'latest': captured.isoformat(), 'status': status, 'applied': applied, 'items': results, 'errors': errors}
 
     def recover(self, context, account_id='self'):
+        self.context = context
         applied, errors = 0, []
         connections = self.engine.connections(context, account_id)
         with self.engine.repository.connect() as db:
