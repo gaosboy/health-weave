@@ -1,4 +1,6 @@
 """Explicit adapter-side factories. No discovery or installation in Engine."""
+from .link.apple_health import AppleHealthLink
+from .integration.apple_health import AppleHealthIntegrator
 from .link.demo import DemoLink
 from .link.oura import OuraLink
 from .merge.observation import ObservationMerge
@@ -9,7 +11,7 @@ from ..language.interfaces import validate_component
 
 def load_adapters(paths, archive, *, link_factories=None, merge_factories=None, integrator_factories=None):
     factories = link_factories if link_factories is not None else (
-        lambda p, a: DemoLink(p, a), lambda p, a: DemoLink(p, a, source='demo-secondary'), OuraLink)
+        lambda p, a: DemoLink(p, a), lambda p, a: DemoLink(p, a, source='demo-secondary'), OuraLink, AppleHealthLink)
     links = {}
     for factory in factories:
         link = factory(paths, archive)
@@ -28,7 +30,7 @@ def load_adapters(paths, archive, *, link_factories=None, merge_factories=None, 
         validate_component(merge, 'adapter_id', ('merge',))
     channels = {source for source, link in links.items() if link.describe().get('channel_model')}
     if integrator_factories is None:
-        integrator_factories = (OuraIntegrator,) if 'oura' in channels else ()
+        integrator_factories = tuple(cls for cls in (OuraIntegrator, AppleHealthIntegrator) if cls.source in channels)
     integrators = {}
     for factory in integrator_factories:
         integrator = factory()

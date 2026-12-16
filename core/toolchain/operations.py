@@ -131,6 +131,10 @@ class Operations:
         self.data = DataOperations(service, context)
         self._engine = engine
 
+    def serve_receiver(self, source, **options):
+        from ..engine.push import Receiver
+        return Receiver(self._engine, self.context, source).serve(**options)
+
     def sources(self):
         return [{**link.describe(), **(
             {'integrator_version': self._engine.integrators[source].version}

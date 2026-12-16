@@ -160,7 +160,20 @@ class SyncService:
             raise error from None
 
     def run(self, context, *, account_id='self', connection_id=None, source=None, start=None, end=None, mode='range', items=None, overlap_days=7, timezone='UTC', progress=None):
-        from .channel_sync import ChannelSyncService, is_channel_request
+        from .channel_sync import ChannelSyncService, is_channel_request, channel_connections
+        selected = channel_connections(self.engine, context, account_id, connection_id, source)
+        push = [c for c in selected if c.source in self.engine.links and
+                self.engine.links[c.source].describe().get('push') and c.status == 'active']
+        if push:
+            pulls = [c for c in selected if c not in push and c.status == 'active']
+            results = [self.run(context, account_id=account_id, connection_id=c.connection_id,
+                                start=start, end=end, mode=mode, items=items, overlap_days=overlap_days,
+                                timezone=timezone, progress=progress) for c in pulls]
+            errors = [e for result in results for e in result['errors']]
+            return dict(account_id=push[0].account_id, actor_account_id=context.actor_account_id,
+                        status='partial' if errors else 'succeeded', errors=errors,
+                        applied=sum(result['applied'] for result in results), results=results,
+                        push=[dict(connection_id=c.connection_id, source=c.source, status='push_only') for c in push])
         if is_channel_request(self.engine, context, account_id, connection_id, source):
             return ChannelSyncService(self.engine).run(context, account_id=account_id, connection_id=connection_id, source=source, start=start, end=end, mode=mode, items=items, overlap_days=overlap_days, timezone=timezone, progress=progress)
         if mode != 'range':
